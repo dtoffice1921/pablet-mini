@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
@@ -29,7 +31,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=6";
+} from "./config.js?v=7";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -70,8 +72,26 @@ export async function loginWithGoogle() {
   if (!auth || !googleProvider) {
     throw new Error("Chưa cấu hình Firebase trong tệp js/config.js.");
   }
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (err) {
+    const code = err?.code || "";
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function checkRedirectLoginResult() {
+  if (!auth) return null;
+  const result = await getRedirectResult(auth);
+  return result?.user || null;
 }
 
 export async function logoutUser() {

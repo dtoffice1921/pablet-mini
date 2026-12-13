@@ -4,6 +4,7 @@ import {
   isAdminEmail,
   isAdminUser,
   loginWithGoogle,
+  checkRedirectLoginResult,
   logoutUser,
   subscribeAuth,
   subscribeBoardsList,
@@ -22,15 +23,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=6";
+} from "./firebase.js?v=7";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=6";
+} from "./drive.js?v=7";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=6";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=7";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -173,6 +174,18 @@ function init() {
     renderPosts();
     return;
   }
+
+  checkRedirectLoginResult()
+    .then((redirectUser) => {
+      if (redirectUser) {
+        showToast("Đăng nhập thành công!", "success");
+      }
+    })
+    .catch((err) => {
+      if (err?.code && err.code !== "auth/popup-closed-by-user") {
+        showToast("Đăng nhập thất bại: " + getFriendlyError(err), "error");
+      }
+    });
 
   subscribeAuth((user) => {
     state.user = user;
@@ -571,8 +584,10 @@ function applyBoardSettings(settings) {
 async function handleLogin() {
   try {
     el.btnLogin.disabled = true;
-    await loginWithGoogle();
-    showToast("Đăng nhập thành công!", "success");
+    const user = await loginWithGoogle();
+    if (user) {
+      showToast("Đăng nhập thành công!", "success");
+    }
   } catch (err) {
     if (err.code !== "auth/popup-closed-by-user") {
       showToast("Đăng nhập thất bại: " + getFriendlyError(err), "error");
