@@ -15,20 +15,21 @@ import {
   savePostsOrder,
   createPost,
   updatePost,
+  updatePostPoll,
   deletePost,
   togglePostLike,
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=4";
+} from "./firebase.js?v=5";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=4";
+} from "./drive.js?v=5";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=4";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=5";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -51,6 +52,8 @@ const state = {
   selectedCardColor: "#ffffff",
   selectedBoardBg: "slate",
   selectedNewBoardBg: "slate",
+  postType: "normal",
+  pollDraftOptions: [],
   draggingPostId: null,
   pendingFile: null,
   existingAttachment: {
@@ -69,6 +72,7 @@ const el = {
   boardDescription: document.getElementById("boardDescription"),
   adminBadge: document.getElementById("adminBadge"),
   btnManageBoards: document.getElementById("btnManageBoards"),
+  btnStats: document.getElementById("btnStats"),
   btnShareBoard: document.getElementById("btnShareBoard"),
   btnBoardSettings: document.getElementById("btnBoardSettings"),
   btnLogin: document.getElementById("btnLogin"),
@@ -87,13 +91,20 @@ const el = {
   emptyBoard: document.getElementById("emptyBoard"),
   emptyBoardHint: document.getElementById("emptyBoardHint"),
   postsGrid: document.getElementById("postsGrid"),
-  // Modal bài đăng
+  // Modal bài đăng & câu hỏi
   postModal: document.getElementById("postModal"),
   postModalTitle: document.getElementById("postModalTitle"),
   postForm: document.getElementById("postForm"),
   postIdInput: document.getElementById("postIdInput"),
+  postTypeGroup: document.getElementById("postTypeGroup"),
+  postTitleLabel: document.getElementById("postTitleLabel"),
   postTitleInput: document.getElementById("postTitleInput"),
+  postContentLabel: document.getElementById("postContentLabel"),
   postContentInput: document.getElementById("postContentInput"),
+  pollBuilderBox: document.getElementById("pollBuilderBox"),
+  pollOptionsContainer: document.getElementById("pollOptionsContainer"),
+  btnAddPollOption: document.getElementById("btnAddPollOption"),
+  pollAllowMultiple: document.getElementById("pollAllowMultiple"),
   colorPicker: document.getElementById("colorPicker"),
   postFileInput: document.getElementById("postFileInput"),
   filePreviewBox: document.getElementById("filePreviewBox"),
@@ -103,6 +114,16 @@ const el = {
   btnRemoveFile: document.getElementById("btnRemoveFile"),
   btnSubmitPost: document.getElementById("btnSubmitPost"),
   btnSubmitPostText: document.getElementById("btnSubmitPostText"),
+  // Modal Thống kê
+  statsModal: document.getElementById("statsModal"),
+  statTotalPosts: document.getElementById("statTotalPosts"),
+  statTotalVotes: document.getElementById("statTotalVotes"),
+  statTotalLikes: document.getElementById("statTotalLikes"),
+  statTotalComments: document.getElementById("statTotalComments"),
+  statsPollsSection: document.getElementById("statsPollsSection"),
+  statsPollsList: document.getElementById("statsPollsList"),
+  statsMembersBody: document.getElementById("statsMembersBody"),
+  btnExportCsv: document.getElementById("btnExportCsv"),
   // Modal Quản lý nhiều bảng
   boardsModal: document.getElementById("boardsModal"),
   btnOpenCreateBoard: document.getElementById("btnOpenCreateBoard"),
@@ -254,13 +275,13 @@ function connectToBoard(boardId) {
     },
     (err) => {
       el.loadingBoard.classList.add("hidden");
-      showToast("Không thể tải danh sách bài đăng: " + getFriendlyError(err), "error");
+      showToast("Không thể tải danh sách bài đăng: " + getFriendlyError(err), "error")
     }
   );
 }
 
 /* ==========================================================================
-   Gắn sự kiện giao diện & kéo thả sắp xếp bài đăng
+   Gắn sự kiện giao diện
    ========================================================================== */
 function bindEvents() {
   el.btnLogin.addEventListener("click", handleLogin);
@@ -271,11 +292,48 @@ function bindEvents() {
 
   el.btnBoardSettings.addEventListener("click", openSettingsModal);
   el.btnManageBoards.addEventListener("click", openBoardsModal);
+  el.btnStats.addEventListener("click", openStatsModal);
+  el.btnExportCsv.addEventListener("click", exportStatsCsv);
   el.btnShareBoard.addEventListener("click", () => openShareModal(state.currentBoardId, state.boardSettings.title));
 
   el.searchInput.addEventListener("input", (e) => {
     state.searchQuery = e.target.value.trim().toLowerCase();
     renderPosts();
+  });
+
+  // Chuyển tab loại bài đăng (Bài thường / Câu hỏi)
+  el.postTypeGroup.addEventListener("click", (e) => {
+    const tab = e.target.closest(".post-type-tab");
+    if (!tab) return;
+    setPostType(tab.dataset.postType);
+  });
+
+  el.btnAddPollOption.addEventListener("click", () => {
+    syncPollOptionsFromInputs();
+    if (state.pollDraftOptions.length >= 6) {
+      showToast("Tối đa 6 phương án trả lời cho một câu hỏi.", "warning");
+      return;
+    }
+    state.pollDraftOptions.push({
+      id: `opt_${Date.now()}_${state.pollDraftOptions.length}`,
+      text: "",
+      isCorrect: false,
+      voters: []
+    });
+    renderPollBuilderOptions();
+  });
+
+  el.pollOptionsContainer.addEventListener("click", (e) => {
+    const removeBtn = e.target.closest("[data-remove-poll-opt]");
+    if (!removeBtn) return;
+    syncPollOptionsFromInputs();
+    if (state.pollDraftOptions.length <= 2) {
+      showToast("Câu hỏi cần tối thiểu 2 phương án trả lời.", "warning");
+      return;
+    }
+    const idx = Number(removeBtn.dataset.removePollOpt);
+    state.pollDraftOptions.splice(idx, 1);
+    renderPollBuilderOptions();
   });
 
   el.colorPicker.addEventListener("click", (e) => {
@@ -328,6 +386,7 @@ function bindEvents() {
         closeModal("settingsModal");
         closeModal("boardsModal");
         closeModal("shareModal");
+        closeModal("statsModal");
       }
     }
   });
@@ -335,7 +394,7 @@ function bindEvents() {
   el.postsGrid.addEventListener("click", handleGridClick);
   el.postsGrid.addEventListener("submit", handleGridSubmit);
 
-  // Sự kiện kéo thả sắp xếp thứ tự thẻ bài đăng (chỉ Quản trị viên)
+  // Kéo thả sắp xếp thẻ
   el.postsGrid.addEventListener("dragstart", handleDragStart);
   el.postsGrid.addEventListener("dragover", handleDragOver);
   el.postsGrid.addEventListener("dragleave", handleDragLeave);
@@ -344,7 +403,7 @@ function bindEvents() {
 }
 
 /* ==========================================================================
-   Logic kéo thả sắp xếp bài đăng (Quản trị viên)
+   Kéo thả sắp xếp bài đăng (Quản trị viên)
    ========================================================================== */
 function canDragReorder() {
   return state.isAdmin && !state.isDemoMode && !state.searchQuery;
@@ -357,8 +416,6 @@ function handleDragStart(e) {
   }
   const card = e.target.closest(".post-card");
   if (!card) return;
-
-  // Không kích hoạt kéo khi người dùng đang thao tác trên ô nhập liệu hoặc nút bấm
   if (e.target.closest("input, textarea, button, a")) {
     e.preventDefault();
     return;
@@ -377,7 +434,6 @@ function handleDragOver(e) {
 
   e.preventDefault();
   e.dataTransfer.dropEffect = "move";
-
   el.postsGrid.querySelectorAll(".post-card.drag-over").forEach((c) => {
     if (c !== targetCard) c.classList.remove("drag-over");
   });
@@ -407,7 +463,6 @@ async function handleDrop(e) {
   const toIndex = state.posts.findIndex((p) => p.id === targetId);
   if (fromIndex === -1 || toIndex === -1) return;
 
-  // Cập nhật ngay trên giao diện và đồng bộ lên Firestore
   const reordered = [...state.posts];
   const [moved] = reordered.splice(fromIndex, 1);
   reordered.splice(toIndex, 0, moved);
@@ -443,6 +498,7 @@ function updateAuthUI() {
 
   el.adminBadge.classList.toggle("hidden", !state.isAdmin);
   el.btnManageBoards.classList.toggle("hidden", !state.isAdmin);
+  el.btnStats.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.btnBoardSettings.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.dragHint.classList.toggle("hidden", !(state.isAdmin && state.posts.length > 1));
 
@@ -659,7 +715,166 @@ async function handleCopyShareLink() {
 }
 
 /* ==========================================================================
-   Đồng bộ bình luận & Lọc hiển thị bài đăng (công khai / riêng tư)
+   Thống kê bảng tương tác & Xuất CSV (giống Padlet)
+   ========================================================================== */
+function computeBoardStats() {
+  let totalLikes = 0;
+  let totalComments = 0;
+  let totalVotes = 0;
+
+  const membersMap = new Map();
+  const ensureMember = (uid, name) => {
+    const key = uid || name || "unknown";
+    if (!membersMap.has(key)) {
+      membersMap.set(key, {
+        name: name || "Thành viên",
+        posts: 0,
+        likesReceived: 0,
+        comments: 0,
+        votes: 0
+      });
+    }
+    return membersMap.get(key);
+  };
+
+  const pollSummaries = [];
+
+  for (const post of state.posts) {
+    const likesCount = Array.isArray(post.likedBy) ? post.likedBy.length : 0;
+    totalLikes += likesCount;
+
+    const authorStat = ensureMember(post.authorUid, post.authorName);
+    authorStat.posts += 1;
+    authorStat.likesReceived += likesCount;
+
+    const comments = state.commentsByPost.get(post.id) || [];
+    totalComments += comments.length;
+    for (const c of comments) {
+      const commenterStat = ensureMember(c.authorUid, c.authorName);
+      commenterStat.comments += 1;
+    }
+
+    if (post.postType === "poll" && post.poll && Array.isArray(post.poll.options)) {
+      const uniqueVoters = new Set();
+      let postVoteCount = 0;
+      for (const opt of post.poll.options) {
+        const voters = Array.isArray(opt.voters) ? opt.voters : [];
+        postVoteCount += voters.length;
+        voters.forEach((v) => {
+          uniqueVoters.add(v);
+          const voterStat = ensureMember(v, null);
+          voterStat.votes += 1;
+        });
+      }
+      totalVotes += uniqueVoters.size;
+      pollSummaries.push({
+        title: post.title,
+        totalUniqueVoters: uniqueVoters.size,
+        totalSelections: postVoteCount,
+        options: post.poll.options
+      });
+    }
+  }
+
+  const members = Array.from(membersMap.values()).sort(
+    (a, b) => (b.posts + b.comments + b.votes) - (a.posts + a.comments + a.votes)
+  );
+
+  return {
+    totalPosts: state.posts.length,
+    totalLikes,
+    totalComments,
+    totalVotes,
+    pollSummaries,
+    members
+  };
+}
+
+function openStatsModal() {
+  if (!state.isAdmin) return;
+  const stats = computeBoardStats();
+
+  el.statTotalPosts.textContent = String(stats.totalPosts);
+  el.statTotalVotes.textContent = String(stats.totalVotes);
+  el.statTotalLikes.textContent = String(stats.totalLikes);
+  el.statTotalComments.textContent = String(stats.totalComments);
+
+  if (stats.pollSummaries.length > 0) {
+    el.statsPollsSection.classList.remove("hidden");
+    el.statsPollsList.innerHTML = stats.pollSummaries
+      .map((poll) => {
+        const base = poll.totalSelections || 0;
+        const rows = poll.options
+          .map((opt) => {
+            const count = Array.isArray(opt.voters) ? opt.voters.length : 0;
+            const pct = base > 0 ? Math.round((count / base) * 100) : 0;
+            return `
+              <div class="stats-poll-row">
+                <div class="stats-poll-row-head">
+                  <span>${opt.isCorrect ? "✅ " : ""}${escapeHtml(opt.text)}</span>
+                  <strong>${count} phiếu (${pct}%)</strong>
+                </div>
+                <div class="stats-poll-bar-bg">
+                  <div class="stats-poll-bar-fill" style="width:${pct}%;${opt.isCorrect ? "background:#16a34a;" : ""}"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+        return `
+          <div class="stats-poll-card">
+            <p class="stats-poll-title">📊 ${escapeHtml(poll.title)} (${poll.totalUniqueVoters} người đã trả lời)</p>
+            ${rows}
+          </div>
+        `;
+      })
+      .join("");
+  } else {
+    el.statsPollsSection.classList.add("hidden");
+    el.statsPollsList.innerHTML = "";
+  }
+
+  el.statsMembersBody.innerHTML = stats.members.length
+    ? stats.members
+        .map(
+          (m) => `
+          <tr>
+            <td>${escapeHtml(m.name)}</td>
+            <td>${m.posts}</td>
+            <td>${m.likesReceived}</td>
+            <td>${m.comments}</td>
+            <td>${m.votes}</td>
+          </tr>
+        `
+        )
+        .join("")
+    : `<tr><td colspan="5" style="text-align:center;color:#64748b;">Chưa có dữ liệu tham gia trên bảng này.</td></tr>`;
+
+  openModal("statsModal");
+}
+
+function exportStatsCsv() {
+  const stats = computeBoardStats();
+  const lines = [
+    ["Ho ten / Nhom", "So bai dang", "Luot tim nhan", "So binh luan", "Cau hoi da tra loi"].join(",")
+  ];
+  for (const m of stats.members) {
+    const safeName = `"${String(m.name).replace(/"/g, '""')}"`;
+    lines.push([safeName, m.posts, m.likesReceived, m.comments, m.votes].join(","));
+  }
+
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `thong-ke-${state.currentBoardId}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  showToast("Đã tải xuống tệp thống kê CSV!", "success");
+}
+
+/* ==========================================================================
+   Đồng bộ bình luận & Lọc hiển thị bài đăng
    ========================================================================== */
 function syncCommentListeners(posts) {
   const activeIds = new Set(posts.map((p) => p.id));
@@ -688,20 +903,11 @@ function syncCommentListeners(posts) {
   }
 }
 
-/**
- * Kiểm tra một bài đăng có được phép hiển thị với người xem hiện tại hay không.
- * - Quản trị viên luôn thấy mọi bài đăng.
- * - Chế độ "all": Mọi người thấy tất cả bài đăng.
- * - Chế độ "private": Học sinh chỉ thấy bài của Giáo viên tạo sẵn và bài của chính mình.
- */
 function isPostVisibleToCurrentUser(post) {
   if (state.isAdmin) return true;
   if (state.boardSettings.visibilityMode !== "private") return true;
 
-  // Bài của chính người dùng đang đăng nhập
   if (state.user && post.authorUid === state.user.uid) return true;
-
-  // Bài của Giáo viên / Quản trị viên tạo sẵn
   if (post.authorIsAdmin === true) return true;
   if (isAdminEmail(post.authorEmail)) return true;
   if (state.boardSettings.ownerUid && post.authorUid === state.boardSettings.ownerUid) return true;
@@ -760,6 +966,54 @@ function renderPostCardHTML(post) {
     `;
   }
 
+  let pollHTML = "";
+  if (post.postType === "poll" && post.poll && Array.isArray(post.poll.options)) {
+    const totalSelections = post.poll.options.reduce(
+      (sum, o) => sum + (Array.isArray(o.voters) ? o.voters.length : 0),
+      0
+    );
+    const uniqueVoters = new Set();
+    post.poll.options.forEach((o) => {
+      if (Array.isArray(o.voters)) o.voters.forEach((v) => uniqueVoters.add(v));
+    });
+
+    const choicesHTML = post.poll.options
+      .map((opt) => {
+        const voters = Array.isArray(opt.voters) ? opt.voters : [];
+        const votedByMe = Boolean(state.user && voters.includes(state.user.uid));
+        const pct = totalSelections > 0 ? Math.round((voters.length / totalSelections) * 100) : 0;
+        const showCorrect = Boolean(opt.isCorrect && (state.isAdmin || uniqueVoters.has(state.user?.uid)));
+        return `
+          <button
+            type="button"
+            class="poll-choice-btn ${votedByMe ? "voted" : ""} ${showCorrect ? "is-correct" : ""}"
+            data-action="vote-poll"
+            data-post-id="${escapeAttr(post.id)}"
+            data-option-id="${escapeAttr(opt.id)}"
+          >
+            <span class="poll-choice-fill" style="width:${pct}%"></span>
+            <span class="poll-choice-inner">
+              <span class="poll-choice-label">
+                <span>${votedByMe ? "☑" : "☐"}</span>
+                <span>${escapeHtml(opt.text)}${showCorrect ? " ✅" : ""}</span>
+              </span>
+              <span class="poll-choice-meta">${voters.length} (${pct}%)</span>
+            </span>
+          </button>
+        `;
+      })
+      .join("");
+
+    pollHTML = `
+      <div class="post-poll">
+        ${choicesHTML}
+        <div class="poll-footer-note">
+          ${uniqueVoters.size} học sinh đã trả lời • ${post.poll.allowMultiple ? "Chọn được nhiều đáp án" : "Chọn 1 đáp án"}
+        </div>
+      </div>
+    `;
+  }
+
   const actionsHTML = (canEdit || canDelete)
     ? `
       <div class="post-card-actions">
@@ -790,7 +1044,7 @@ function renderPostCardHTML(post) {
         <button class="comment-submit" type="submit">Gửi</button>
       </form>
     `
-    : `<p class="comment-login-hint">Đăng nhập Google để thả tim và bình luận.</p>`;
+    : `<p class="comment-login-hint">Đăng nhập Google để thả tim, trả lời và bình luận.</p>`;
 
   return `
     <article
@@ -812,9 +1066,10 @@ function renderPostCardHTML(post) {
       </div>
 
       <div class="post-card-body">
-        <h3 class="post-title">${escapeHtml(post.title || "")}</h3>
+        <h3 class="post-title">${post.postType === "poll" ? "📊 " : ""}${escapeHtml(post.title || "")}</h3>
         ${post.content ? `<p class="post-content">${escapeHtml(post.content)}</p>` : ""}
         ${attachmentHTML}
+        ${pollHTML}
       </div>
 
       <div class="post-card-footer">
@@ -881,7 +1136,7 @@ function updateCardCommentsDOM(postId) {
 }
 
 /* ==========================================================================
-   Xử lý tương tác trên từng thẻ bài đăng
+   Xử lý tương tác trên từng thẻ bài đăng (Thích, Sửa, Xóa, Trả lời câu hỏi)
    ========================================================================== */
 async function handleGridClick(e) {
   const mediaTrigger = e.target.closest('[data-action="lightbox"]');
@@ -895,6 +1150,44 @@ async function handleGridClick(e) {
 
   const action = actionBtn.dataset.action;
   const postId = actionBtn.dataset.id || actionBtn.dataset.postId;
+
+  if (action === "vote-poll") {
+    if (!state.user) {
+      showToast("Vui lòng đăng nhập Google để trả lời câu hỏi.", "warning");
+      return;
+    }
+    const post = state.posts.find((p) => p.id === postId);
+    if (!post || !post.poll) return;
+
+    const optionId = actionBtn.dataset.optionId;
+    const uid = state.user.uid;
+    const allowMultiple = Boolean(post.poll.allowMultiple);
+
+    const updatedOptions = post.poll.options.map((opt) => {
+      const voters = Array.isArray(opt.voters) ? [...opt.voters] : [];
+      const hasVoted = voters.includes(uid);
+      if (opt.id === optionId) {
+        return {
+          ...opt,
+          voters: hasVoted ? voters.filter((v) => v !== uid) : [...voters, uid]
+        };
+      }
+      return {
+        ...opt,
+        voters: allowMultiple ? voters : voters.filter((v) => v !== uid)
+      };
+    });
+
+    try {
+      await updatePostPoll(state.currentBoardId, postId, {
+        ...post.poll,
+        options: updatedOptions
+      });
+    } catch (err) {
+      showToast("Không thể gửi câu trả lời: " + getFriendlyError(err), "error");
+    }
+    return;
+  }
 
   if (action === "like") {
     if (!state.user) {
@@ -970,8 +1263,51 @@ async function handleGridSubmit(e) {
 }
 
 /* ==========================================================================
-   Hộp thoại Tạo / Sửa bài đăng & Tải tệp lên Google Drive
+   Hộp thoại Tạo / Sửa bài đăng & Câu hỏi bình chọn
    ========================================================================== */
+function setPostType(type) {
+  state.postType = type === "poll" ? "poll" : "normal";
+  el.postTypeGroup.querySelectorAll(".post-type-tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.postType === state.postType);
+  });
+
+  const isPoll = state.postType === "poll";
+  el.pollBuilderBox.classList.toggle("hidden", !isPoll);
+  el.postTitleLabel.innerHTML = isPoll
+    ? 'Nội dung câu hỏi <span class="required">*</span>'
+    : 'Tiêu đề bài đăng <span class="required">*</span>';
+  el.postTitleInput.placeholder = isPoll
+    ? "Ví dụ: Khi tăng khối lượng vật lên 2 lần thì trọng lực thay đổi thế nào?"
+    : "Ví dụ: Nhóm 1 - Kết quả thí nghiệm Trọng lực...";
+  el.postContentLabel.textContent = isPoll ? "Gợi ý / Mô tả thêm (không bắt buộc)" : "Nội dung";
+}
+
+function renderPollBuilderOptions() {
+  el.pollOptionsContainer.innerHTML = state.pollDraftOptions
+    .map(
+      (opt, idx) => `
+      <div class="poll-option-row" data-poll-idx="${idx}">
+        <input type="text" class="poll-opt-text" maxlength="100" value="${escapeAttr(opt.text)}" placeholder="Phương án ${idx + 1}..." />
+        <label class="poll-correct-toggle" title="Đánh dấu là đáp án đúng (tùy chọn)">
+          <input type="checkbox" class="poll-opt-correct" ${opt.isCorrect ? "checked" : ""} />
+          <span>Đúng</span>
+        </label>
+        <button type="button" class="btn btn-icon" data-remove-poll-opt="${idx}" title="Xóa phương án" aria-label="Xóa phương án">✕</button>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function syncPollOptionsFromInputs() {
+  const rows = el.pollOptionsContainer.querySelectorAll(".poll-option-row");
+  rows.forEach((row, idx) => {
+    if (!state.pollDraftOptions[idx]) return;
+    state.pollDraftOptions[idx].text = row.querySelector(".poll-opt-text").value;
+    state.pollDraftOptions[idx].isCorrect = row.querySelector(".poll-opt-correct").checked;
+  });
+}
+
 function openPostModal(post) {
   if (!state.user) {
     showToast("Vui lòng đăng nhập Google để đăng bài.", "warning");
@@ -980,6 +1316,7 @@ function openPostModal(post) {
 
   el.postForm.reset();
   state.pendingFile = null;
+  el.postTypeGroup.classList.toggle("hidden", !state.isAdmin);
 
   if (post) {
     el.postModalTitle.textContent = "Chỉnh sửa bài đăng";
@@ -988,6 +1325,25 @@ function openPostModal(post) {
     el.postTitleInput.value = post.title || "";
     el.postContentInput.value = post.content || "";
     selectCardColor(post.cardColor || "#ffffff");
+
+    if (post.postType === "poll" && post.poll && Array.isArray(post.poll.options)) {
+      state.pollDraftOptions = post.poll.options.map((o) => ({
+        id: o.id,
+        text: o.text || "",
+        isCorrect: Boolean(o.isCorrect),
+        voters: Array.isArray(o.voters) ? [...o.voters] : []
+      }));
+      el.pollAllowMultiple.checked = Boolean(post.poll.allowMultiple);
+      setPostType("poll");
+    } else {
+      state.pollDraftOptions = [
+        { id: "opt_a", text: "", isCorrect: false, voters: [] },
+        { id: "opt_b", text: "", isCorrect: false, voters: [] }
+      ];
+      el.pollAllowMultiple.checked = false;
+      setPostType("normal");
+    }
+    renderPollBuilderOptions();
 
     state.existingAttachment = {
       fileUrl: post.fileUrl || "",
@@ -1009,6 +1365,13 @@ function openPostModal(post) {
     el.btnSubmitPostText.textContent = "Đăng bài";
     el.postIdInput.value = "";
     selectCardColor("#ffffff");
+    state.pollDraftOptions = [
+      { id: `opt_${Date.now()}_0`, text: "", isCorrect: false, voters: [] },
+      { id: `opt_${Date.now()}_1`, text: "", isCorrect: false, voters: [] }
+    ];
+    el.pollAllowMultiple.checked = false;
+    setPostType("normal");
+    renderPollBuilderOptions();
     state.existingAttachment = { fileUrl: "", fileName: "", fileType: "none" };
     el.filePreviewBox.classList.add("hidden");
   }
@@ -1084,9 +1447,27 @@ async function handlePostFormSubmit(e) {
   const editingId = el.postIdInput.value.trim();
 
   if (!title) {
-    showToast("Vui lòng nhập tiêu đề bài đăng.", "warning");
+    showToast("Vui lòng nhập tiêu đề.", "warning");
     el.postTitleInput.focus();
     return;
+  }
+
+  let pollPayload = null;
+  if (state.postType === "poll") {
+    syncPollOptionsFromInputs();
+    const cleanedOptions = state.pollDraftOptions
+      .map((o) => ({ ...o, text: o.text.trim() }))
+      .filter((o) => o.text.length > 0);
+
+    if (cleanedOptions.length < 2) {
+      showToast("Vui lòng nhập ít nhất 2 phương án trả lời cho câu hỏi.", "warning");
+      return;
+    }
+
+    pollPayload = {
+      allowMultiple: Boolean(el.pollAllowMultiple.checked),
+      options: cleanedOptions
+    };
   }
 
   setPostSubmitting(true, state.pendingFile ? "Đang tải tệp lên Drive..." : "Đang lưu bài...");
@@ -1104,15 +1485,17 @@ async function handlePostFormSubmit(e) {
       cardColor: state.selectedCardColor,
       fileUrl: attachment.fileUrl,
       fileName: attachment.fileName,
-      fileType: attachment.fileType
+      fileType: attachment.fileType,
+      postType: state.postType,
+      poll: pollPayload
     };
 
     if (editingId) {
       await updatePost(state.currentBoardId, editingId, payload);
-      showToast("Đã cập nhật bài đăng!", "success");
+      showToast("Đã cập nhật!", "success");
     } else {
       await createPost(state.currentBoardId, payload, state.user);
-      showToast("Đã đăng bài lên bảng thành công!", "success");
+      showToast("Đã đăng lên bảng thành công!", "success");
     }
 
     closeModal("postModal");
@@ -1267,7 +1650,7 @@ function getFriendlyError(err) {
   if (!err) return "Đã xảy ra lỗi không xác định.";
   const code = err.code || "";
   if (code === "permission-denied") {
-    return "Bạn không có quyền thực hiện thao tác này.";
+    return "Bạn không có quyền thực hiện thao tác này (hãy chắc chắn bạn đã Publish bản firestore.rules mới).";
   }
   if (code === "auth/unauthorized-domain") {
     return "Tên miền hiện tại chưa được cấp phép trong Firebase Authentication (Authorized domains).";

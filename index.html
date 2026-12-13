@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=4" />
+  <link rel="stylesheet" href="./css/style.css?v=5" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -45,6 +45,16 @@
           <span class="btn-label">Các bảng</span>
         </button>
 
+        <!-- Nút Thống kê bảng (chỉ hiện với quản trị viên) -->
+        <button id="btnStats" class="btn btn-ghost hidden" type="button" title="Xem thống kê tương tác và kết quả câu hỏi">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+          <span class="btn-label">Thống kê</span>
+        </button>
+
         <!-- Nút Chia sẻ & Mã QR cho học sinh -->
         <button id="btnShareBoard" class="btn btn-ghost" type="button" title="Chia sẻ đường dẫn và mã QR">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -61,7 +71,7 @@
         <button id="btnBoardSettings" class="btn btn-ghost hidden" type="button" title="Cài đặt bảng hiện tại">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
           <span class="btn-label">Cài đặt</span>
         </button>
@@ -92,7 +102,7 @@
     </div>
   </header>
 
-  <!-- Thanh thông báo chế độ riêng tư (khi bảng bật chế độ chỉ thấy bài Thầy & của mình) -->
+  <!-- Thanh thông báo chế độ riêng tư -->
   <div id="privacyBanner" class="privacy-banner hidden" role="status">
     <div class="privacy-banner-inner">
       <span id="privacyBannerText"></span>
@@ -139,7 +149,7 @@
     <div id="postsGrid" class="posts-grid" aria-live="polite"></div>
   </main>
 
-  <!-- Nút nổi thêm bài đăng (chỉ hiện khi đã đăng nhập) -->
+  <!-- Nút nổi thêm bài đăng -->
   <button id="fabAddPost" class="fab hidden" type="button" title="Thêm bài đăng mới" aria-label="Thêm bài đăng mới">
     <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
       <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -147,7 +157,7 @@
     </svg>
   </button>
 
-  <!-- Hộp thoại Tạo / Sửa bài đăng -->
+  <!-- Hộp thoại Tạo / Sửa bài đăng & Câu hỏi bình chọn -->
   <div id="postModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="postModalTitle">
     <div class="modal-backdrop" data-close-modal="postModal"></div>
     <div class="modal-dialog">
@@ -164,8 +174,17 @@
       <form id="postForm" class="modal-body">
         <input type="hidden" id="postIdInput" />
 
+        <!-- Chọn loại thẻ: Bài đăng thường hoặc Câu hỏi thăm dò/trắc nghiệm -->
+        <div id="postTypeGroup" class="form-group">
+          <label>Loại nội dung</label>
+          <div class="post-type-tabs" role="tablist">
+            <button type="button" class="post-type-tab active" data-post-type="normal">📝 Bài đăng / Nộp bài</button>
+            <button type="button" class="post-type-tab" data-post-type="poll">📊 Câu hỏi cho HS trả lời</button>
+          </div>
+        </div>
+
         <div class="form-group">
-          <label for="postTitleInput">Tiêu đề bài đăng <span class="required">*</span></label>
+          <label id="postTitleLabel" for="postTitleInput">Tiêu đề bài đăng <span class="required">*</span></label>
           <input
             id="postTitleInput"
             type="text"
@@ -176,13 +195,26 @@
         </div>
 
         <div class="form-group">
-          <label for="postContentInput">Nội dung</label>
+          <label id="postContentLabel" for="postContentInput">Nội dung</label>
           <textarea
             id="postContentInput"
-            rows="4"
+            rows="3"
             maxlength="3000"
             placeholder="Viết chia sẻ, ghi chú hoặc bài làm của bạn tại đây..."
           ></textarea>
+        </div>
+
+        <!-- Khu vực tạo các phương án trả lời cho câu hỏi -->
+        <div id="pollBuilderBox" class="poll-builder hidden">
+          <div class="poll-builder-header">
+            <label>Các phương án trả lời <span class="required">*</span></label>
+            <button id="btnAddPollOption" class="btn btn-ghost btn-sm" type="button">+ Thêm phương án</button>
+          </div>
+          <div id="pollOptionsContainer" class="poll-options-container"></div>
+          <label class="poll-multi-check">
+            <input id="pollAllowMultiple" type="checkbox" />
+            <span>Cho phép học sinh chọn nhiều đáp án</span>
+          </label>
         </div>
 
         <div class="form-group">
@@ -229,6 +261,69 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Thống kê tương tác & Kết quả câu hỏi -->
+  <div id="statsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="statsModalTitle">
+    <div class="modal-backdrop" data-close-modal="statsModal"></div>
+    <div class="modal-dialog modal-dialog-lg">
+      <div class="modal-header">
+        <h2 id="statsModalTitle">Thống kê bảng tương tác</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="statsModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="stats-kpi-grid">
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Tổng bài đăng</span>
+            <strong id="statTotalPosts" class="stats-kpi-value">0</strong>
+          </div>
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Lượt trả lời câu hỏi</span>
+            <strong id="statTotalVotes" class="stats-kpi-value">0</strong>
+          </div>
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Lượt thả tim</span>
+            <strong id="statTotalLikes" class="stats-kpi-value">0</strong>
+          </div>
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Lượt bình luận</span>
+            <strong id="statTotalComments" class="stats-kpi-value">0</strong>
+          </div>
+        </div>
+
+        <div id="statsPollsSection" class="stats-section hidden">
+          <h3 class="stats-section-title">Kết quả câu hỏi cho học sinh</h3>
+          <div id="statsPollsList" class="stats-polls-list"></div>
+        </div>
+
+        <div class="stats-section">
+          <div class="stats-section-head">
+            <h3 class="stats-section-title">Mức độ tham gia theo thành viên</h3>
+            <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button">⬇ Xuất bảng CSV</button>
+          </div>
+          <div class="stats-table-wrap">
+            <table class="stats-table">
+              <thead>
+                <tr>
+                  <th>Họ tên / Nhóm</th>
+                  <th>Bài đăng</th>
+                  <th>Tim nhận</th>
+                  <th>Bình luận</th>
+                  <th>Trả lời câu hỏi</th>
+                </tr>
+              </thead>
+              <tbody id="statsMembersBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -435,6 +530,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=4"></script>
+  <script type="module" src="./js/app.js?v=5"></script>
 </body>
 </html>

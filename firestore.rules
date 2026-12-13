@@ -33,6 +33,7 @@ service cloud.firestore {
           && request.resource.data.authorUid == resource.data.authorUid
         )
         || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['poll'])
       );
     }
 
@@ -44,7 +45,7 @@ service cloud.firestore {
         && request.resource.data.text.size() <= 500;
     }
 
-    // 1. Bảng mặc định (giữ tương thích dữ liệu cũ)
+    // 1. Bảng mặc định
     match /settings/board {
       allow read: if true;
       allow create, update: if isAdmin();

@@ -29,7 +29,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=4";
+} from "./config.js?v=5";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -236,7 +236,7 @@ export async function saveBoardSettings(boardId, { title, description, backgroun
    ========================================================================== */
 export function subscribePosts(boardId, callback, onError) {
   if (!db) return () => {};
-  const postsQuery = query(getPostsCollectionRef(boardId), orderBy("createdAt", "desc"));
+  const postsQuery = query(getPostsCollectionRef(boardId), orderBy("createdAt", "asc"));
   return onSnapshot(
     postsQuery,
     (snapshot) => {
@@ -245,18 +245,18 @@ export function subscribePosts(boardId, callback, onError) {
         ...item.data()
       }));
 
-      // Sắp xếp ưu tiên theo thứ tự kéo thả (order tăng dần), bài chưa có order xếp theo thời gian mới nhất
+      // Sắp xếp ưu tiên theo thứ tự kéo thả (order tăng dần); bài tạo mới (chưa có order) mặc định đứng sau cùng (bên phải)
       posts.sort((a, b) => {
         const hasOrderA = typeof a.order === "number";
         const hasOrderB = typeof b.order === "number";
         if (hasOrderA && hasOrderB && a.order !== b.order) {
           return a.order - b.order;
         }
-        if (hasOrderA && !hasOrderB) return 1;
-        if (!hasOrderA && hasOrderB) return -1;
-        const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : Date.now();
-        const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : Date.now();
-        return timeB - timeA;
+        if (hasOrderA && !hasOrderB) return -1;
+        if (!hasOrderA && hasOrderB) return 1;
+        const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : Date.now() + 60000;
+        const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : Date.now() + 60000;
+        return timeA - timeB;
       });
 
       callback(posts);
@@ -290,6 +290,8 @@ export async function createPost(boardId, postData, user) {
     fileUrl: postData.fileUrl || "",
     fileName: postData.fileName || "",
     fileType: postData.fileType || "none",
+    postType: postData.postType || "normal",
+    poll: postData.poll || null,
     authorUid: user.uid,
     authorName: user.displayName || user.email || "Thành viên",
     authorEmail: (user.email || "").trim().toLowerCase(),
@@ -310,7 +312,9 @@ export async function updatePost(boardId, postId, updateData) {
     cardColor: updateData.cardColor || "#ffffff",
     fileUrl: updateData.fileUrl || "",
     fileName: updateData.fileName || "",
-    fileType: updateData.fileType || "none"
+    fileType: updateData.fileType || "none",
+    postType: updateData.postType || "normal",
+    poll: updateData.poll || null
   });
 }
 
@@ -379,4 +383,11 @@ function generateBoardSlug(title) {
 
   const suffix = Math.random().toString(36).slice(2, 6);
   return `${base}-${suffix}`;
+}
+
+export async function updatePostPoll(boardId, postId, updatedPoll) {
+  if (!db) throw new Error("Chưa cấu hình Firebase.");
+  await updateDoc(getPostDocRef(boardId, postId), {
+    poll: updatedPoll
+  });
 }
