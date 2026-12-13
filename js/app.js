@@ -4,6 +4,7 @@ import {
   isAdminEmail,
   isAdminUser,
   loginWithGoogle,
+  loginAsGuest,
   checkRedirectLoginResult,
   logoutUser,
   subscribeAuth,
@@ -23,15 +24,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=7";
+} from "./firebase.js?v=8";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=7";
+} from "./drive.js?v=8";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=7";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=8";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -64,6 +65,7 @@ const state = {
     fileName: "",
     fileType: "none"
   },
+  pendingGuestAction: null,
   isSubmitting: false
 };
 
@@ -78,6 +80,7 @@ const el = {
   btnStats: document.getElementById("btnStats"),
   btnShareBoard: document.getElementById("btnShareBoard"),
   btnBoardSettings: document.getElementById("btnBoardSettings"),
+  btnGuestLogin: document.getElementById("btnGuestLogin"),
   btnLogin: document.getElementById("btnLogin"),
   userChip: document.getElementById("userChip"),
   userAvatar: document.getElementById("userAvatar"),
@@ -153,6 +156,11 @@ const el = {
   boardDescInput: document.getElementById("boardDescInput"),
   boardBgPicker: document.getElementById("boardBgPicker"),
   btnSaveSettings: document.getElementById("btnSaveSettings"),
+  // Modal học sinh vào nhanh
+  guestModal: document.getElementById("guestModal"),
+  guestForm: document.getElementById("guestForm"),
+  guestNameInput: document.getElementById("guestNameInput"),
+  btnSubmitGuest: document.getElementById("btnSubmitGuest"),
   // Lightbox
   lightboxModal: document.getElementById("lightboxModal"),
   lightboxImg: document.getElementById("lightboxImg"),
@@ -302,6 +310,8 @@ function connectToBoard(boardId) {
    Gắn sự kiện giao diện
    ========================================================================== */
 function bindEvents() {
+  el.btnGuestLogin.addEventListener("click", () => openGuestModal(null));
+  el.guestForm.addEventListener("submit", handleGuestSubmit);
   el.btnLogin.addEventListener("click", handleLogin);
   el.btnLogout.addEventListener("click", handleLogout);
 
@@ -536,6 +546,7 @@ function updateAuthUI() {
   const loggedIn = Boolean(state.user);
   const canPost = loggedIn && state.boardExists;
 
+  el.btnGuestLogin.classList.toggle("hidden", loggedIn);
   el.btnLogin.classList.toggle("hidden", loggedIn);
   el.userChip.classList.toggle("hidden", !loggedIn);
   el.btnNewPostTop.classList.toggle("hidden", !canPost);
@@ -549,7 +560,8 @@ function updateAuthUI() {
   el.btnAddSection.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
 
   if (loggedIn) {
-    el.userName.textContent = state.user.displayName || state.user.email;
+    const savedGuestName = state.user.isAnonymous ? (localStorage.getItem("dt_padlet_guest_name") || "Học sinh") : "";
+    el.userName.textContent = state.user.displayName || savedGuestName || state.user.email;
     el.userAvatar.src = state.user.photoURL || buildFallbackAvatar(state.user.displayName || "U");
     el.emptyBoardHint.textContent = state.boardExists
       ? "Nhấn nút 'Đăng bài mới' hoặc dấu '+' ở góc dưới để tạo bài viết đầu tiên."
@@ -579,6 +591,40 @@ function applyBoardSettings(settings) {
   el.boardDescription.textContent = state.boardSettings.description;
   document.title = `${state.boardSettings.title} — DT Padlet`;
   document.body.dataset.boardBg = state.boardSettings.background || "slate";
+}
+
+function openGuestModal(afterLoginAction = null) {
+  state.pendingGuestAction = typeof afterLoginAction === "function" ? afterLoginAction : null;
+  const savedName = localStorage.getItem("dt_padlet_guest_name") || "";
+  el.guestNameInput.value = savedName;
+  openModal("guestModal");
+  setTimeout(() => el.guestNameInput.focus(), 50);
+}
+
+async function handleGuestSubmit(e) {
+  e.preventDefault();
+  const name = el.guestNameInput.value.trim();
+  if (!name) {
+    showToast("Vui lòng nhập Tên hoặc Tên nhóm.", "warning");
+    return;
+  }
+  try {
+    setButtonLoading(el.btnSubmitGuest, true);
+    const user = await loginAsGuest(name);
+    localStorage.setItem("dt_padlet_guest_name", name);
+    state.user = user;
+    state.isAdmin = isAdminUser(user);
+    updateAuthUI();
+    closeModal("guestModal");
+    showToast(`Xin chào ${name}! Bạn có thể đăng bài ngay.`, "success");
+    const nextAction = state.pendingGuestAction;
+    state.pendingGuestAction = null;
+    if (nextAction) nextAction();
+  } catch (err) {
+    showToast("Không thể vào bảng: " + getFriendlyError(err), "error");
+  } finally {
+    setButtonLoading(el.btnSubmitGuest, false);
+  }
 }
 
 async function handleLogin() {
@@ -998,7 +1044,7 @@ function renderPosts() {
     const colsHTML = sections
       .map((sec, idx) => {
         const colPosts = postsBySection.get(sec.id) || [];
-        const canAdd = Boolean(state.user && state.boardExists);
+        const canAdd = Boolean(state.boardExists);
         const adminColBtns = state.isAdmin
           ? `
             <div class="shelf-col-actions">
@@ -1205,7 +1251,7 @@ function renderPostCardHTML(post) {
         <button class="comment-submit" type="submit">Gửi</button>
       </form>
     `
-    : `<p class="comment-login-hint">Đăng nhập Google để thả tim, trả lời và bình luận.</p>`;
+    : `<p class="comment-login-hint">Bấm "Học sinh vào nhanh" (ở góc trên) để thả tim, trả lời và bình luận.</p>`;
 
   return `
     <article
@@ -1325,7 +1371,7 @@ async function handleGridClick(e) {
 
   if (action === "vote-poll") {
     if (!state.user) {
-      showToast("Vui lòng đăng nhập Google để trả lời câu hỏi.", "warning");
+      openGuestModal(null);
       return;
     }
     const post = state.posts.find((p) => p.id === postId);
@@ -1363,7 +1409,7 @@ async function handleGridClick(e) {
 
   if (action === "like") {
     if (!state.user) {
-      showToast("Vui lòng đăng nhập Google để thả tim bài viết.", "warning");
+      openGuestModal(null);
       return;
     }
     const post = state.posts.find((p) => p.id === postId);
@@ -1482,7 +1528,7 @@ function syncPollOptionsFromInputs() {
 
 function openPostModal(post, presetSectionId = "") {
   if (!state.user) {
-    showToast("Vui lòng đăng nhập Google để đăng bài.", "warning");
+    openGuestModal(() => openPostModal(post, presetSectionId));
     return;
   }
 
@@ -1844,6 +1890,9 @@ function getFriendlyError(err) {
   }
   if (code === "auth/unauthorized-domain") {
     return "Tên miền hiện tại chưa được cấp phép trong Firebase Authentication (Authorized domains).";
+  }
+  if (code === "auth/operation-not-allowed") {
+    return "Chức năng vào nhanh chưa được bật trong Firebase Console (Authentication → Sign-in method → Anonymous).";
   }
   if (code === "auth/popup-blocked") {
     return "Trình duyệt đang chặn cửa sổ đăng nhập Google. Hãy cho phép popup và thử lại.";

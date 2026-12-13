@@ -5,6 +5,8 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
+  signInAnonymously,
+  updateProfile,
   signOut,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
@@ -31,7 +33,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=7";
+} from "./config.js?v=8";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -86,6 +88,20 @@ export async function loginWithGoogle() {
     }
     throw err;
   }
+}
+
+
+export async function loginAsGuest(displayName) {
+  if (!auth) {
+    throw new Error("Chưa cấu hình Firebase trong tệp js/config.js.");
+  }
+  const cleanName = String(displayName || "").trim();
+  if (!cleanName) {
+    throw new Error("Vui lòng nhập Tên hoặc Tên nhóm.");
+  }
+  const result = await signInAnonymously(auth);
+  await updateProfile(result.user, { displayName: cleanName });
+  return result.user;
 }
 
 export async function checkRedirectLoginResult() {
