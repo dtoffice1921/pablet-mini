@@ -29,7 +29,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=5";
+} from "./config.js?v=6";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -270,13 +270,30 @@ export function subscribePosts(boardId, callback, onError) {
 /**
  * Lưu thứ tự mới của toàn bộ bài đăng sau khi quản trị viên kéo thả.
  */
-export async function savePostsOrder(boardId, orderedPostIds) {
+export async function savePostsOrder(boardId, orderedItems) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   const batch = writeBatch(db);
-  orderedPostIds.forEach((postId, index) => {
-    batch.update(getPostDocRef(boardId, postId), { order: index });
+  orderedItems.forEach((item, index) => {
+    const id = typeof item === "string" ? item : item.id;
+    const updateFields = { order: index };
+    if (typeof item === "object" && item.sectionId !== undefined) {
+      updateFields.sectionId = item.sectionId;
+    }
+    batch.update(getPostDocRef(boardId, id), updateFields);
   });
   await batch.commit();
+}
+
+export async function saveBoardSections(boardId, sections) {
+  if (!db) throw new Error("Chưa cấu hình Firebase.");
+  await setDoc(
+    getBoardDocRef(boardId),
+    {
+      sections: Array.isArray(sections) ? sections : [],
+      updatedAt: serverTimestamp()
+    },
+    { merge: true }
+  );
 }
 
 export async function createPost(boardId, postData, user) {
@@ -290,6 +307,7 @@ export async function createPost(boardId, postData, user) {
     fileUrl: postData.fileUrl || "",
     fileName: postData.fileName || "",
     fileType: postData.fileType || "none",
+    sectionId: postData.sectionId || "",
     postType: postData.postType || "normal",
     poll: postData.poll || null,
     authorUid: user.uid,
@@ -313,6 +331,7 @@ export async function updatePost(boardId, postId, updateData) {
     fileUrl: updateData.fileUrl || "",
     fileName: updateData.fileName || "",
     fileType: updateData.fileType || "none",
+    sectionId: updateData.sectionId || "",
     postType: updateData.postType || "normal",
     poll: updateData.poll || null
   });

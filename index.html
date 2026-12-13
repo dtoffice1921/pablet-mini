@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=5" />
+  <link rel="stylesheet" href="./css/style.css?v=6" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -121,6 +121,7 @@
       </div>
       <div class="toolbar-meta">
         <span id="dragHint" class="drag-hint hidden">Kéo biểu tượng ⋮⋮ trên thẻ để sắp xếp</span>
+        <button id="btnAddSection" class="btn btn-ghost btn-sm hidden" type="button" title="Thêm cột / nhóm mới giống Padlet">+ Thêm cột</button>
         <span id="postCount" class="post-count">0 bài đăng</span>
         <button id="btnNewPostTop" class="btn btn-primary hidden" type="button">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -181,6 +182,11 @@
             <button type="button" class="post-type-tab active" data-post-type="normal">📝 Bài đăng / Nộp bài</button>
             <button type="button" class="post-type-tab" data-post-type="poll">📊 Câu hỏi cho HS trả lời</button>
           </div>
+        </div>
+
+        <div id="postSectionGroup" class="form-group hidden">
+          <label for="postSectionSelect">Đăng vào cột / phần</label>
+          <select id="postSectionSelect" class="form-select"></select>
         </div>
 
         <div class="form-group">
@@ -530,6 +536,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=5"></script>
+  <script type="module" src="./js/app.js?v=6"></script>
 </body>
 </html>

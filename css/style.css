@@ -1801,3 +1801,154 @@ body[data-board-bg="dark"] .board-state {
 .stats-table th:not(:first-child) {
   text-align: right;
 }
+
+/* ---------- Nâng cấp v6: Bố cục Cột / Nhóm (Shelf) có nút + từng cột giống Padlet ---------- */
+.form-select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 0.92rem;
+  color: #0f172a;
+  outline: none;
+}
+
+.form-select:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.shelf-board {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  overflow-x: auto;
+  padding-bottom: 18px;
+  min-height: 60vh;
+  -webkit-overflow-scrolling: touch;
+}
+
+.shelf-column {
+  flex: 0 0 320px;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 16px;
+  padding: 4px;
+  transition: background-color 0.15s ease;
+}
+
+@media (max-width: 600px) {
+  .shelf-column {
+    flex: 0 0 82vw;
+    max-width: 82vw;
+  }
+}
+
+.shelf-column.col-drag-over {
+  background: rgba(37, 99, 235, 0.08);
+  outline: 2px dashed var(--color-primary);
+}
+
+.shelf-col-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+body[data-board-bg="dark"] .shelf-col-header {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+}
+
+.shelf-col-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf-col-count {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #64748b;
+  margin-left: 6px;
+}
+
+.shelf-col-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.shelf-add-btn {
+  width: 100%;
+  height: 40px;
+  border-radius: 12px;
+  border: 1.5px dashed rgba(15, 23, 42, 0.22);
+  background: rgba(255, 255, 255, 0.65);
+  color: #334155;
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.shelf-add-btn:hover {
+  background: #ffffff;
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+body[data-board-bg="dark"] .shelf-add-btn {
+  background: rgba(30, 41, 59, 0.6);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #e2e8f0;
+}
+
+.shelf-col-posts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 80px;
+}
+
+.shelf-add-column-card {
+  flex: 0 0 240px;
+  height: 94px;
+  border-radius: 14px;
+  border: 2px dashed rgba(37, 99, 235, 0.35);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--color-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.shelf-add-column-card:hover {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: var(--color-primary);
+}

@@ -13,6 +13,7 @@ import {
   saveBoardSettings,
   subscribePosts,
   savePostsOrder,
+  saveBoardSections,
   createPost,
   updatePost,
   updatePostPoll,
@@ -21,15 +22,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=5";
+} from "./firebase.js?v=6";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=5";
+} from "./drive.js?v=6";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=5";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=6";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -53,6 +54,7 @@ const state = {
   selectedBoardBg: "slate",
   selectedNewBoardBg: "slate",
   postType: "normal",
+  selectedSectionId: "",
   pollDraftOptions: [],
   draggingPostId: null,
   pendingFile: null,
@@ -84,6 +86,7 @@ const el = {
   privacyBannerText: document.getElementById("privacyBannerText"),
   searchInput: document.getElementById("searchInput"),
   dragHint: document.getElementById("dragHint"),
+  btnAddSection: document.getElementById("btnAddSection"),
   postCount: document.getElementById("postCount"),
   btnNewPostTop: document.getElementById("btnNewPostTop"),
   fabAddPost: document.getElementById("fabAddPost"),
@@ -97,6 +100,8 @@ const el = {
   postForm: document.getElementById("postForm"),
   postIdInput: document.getElementById("postIdInput"),
   postTypeGroup: document.getElementById("postTypeGroup"),
+  postSectionGroup: document.getElementById("postSectionGroup"),
+  postSectionSelect: document.getElementById("postSectionSelect"),
   postTitleLabel: document.getElementById("postTitleLabel"),
   postTitleInput: document.getElementById("postTitleInput"),
   postContentLabel: document.getElementById("postContentLabel"),
@@ -291,6 +296,7 @@ function bindEvents() {
   el.fabAddPost.addEventListener("click", () => openPostModal(null));
 
   el.btnBoardSettings.addEventListener("click", openSettingsModal);
+  el.btnAddSection.addEventListener("click", handleAddSectionPrompt);
   el.btnManageBoards.addEventListener("click", openBoardsModal);
   el.btnStats.addEventListener("click", openStatsModal);
   el.btnExportCsv.addEventListener("click", exportStatsCsv);
@@ -430,20 +436,32 @@ function handleDragStart(e) {
 function handleDragOver(e) {
   if (!state.draggingPostId) return;
   const targetCard = e.target.closest(".post-card");
-  if (!targetCard || targetCard.dataset.postId === state.draggingPostId) return;
+  const targetCol = e.target.closest(".shelf-column");
+  if (!targetCard && !targetCol) return;
 
   e.preventDefault();
   e.dataTransfer.dropEffect = "move";
   el.postsGrid.querySelectorAll(".post-card.drag-over").forEach((c) => {
     if (c !== targetCard) c.classList.remove("drag-over");
   });
-  targetCard.classList.add("drag-over");
+  el.postsGrid.querySelectorAll(".shelf-column.col-drag-over").forEach((col) => {
+    if (col !== targetCol) col.classList.remove("col-drag-over");
+  });
+  if (targetCard && targetCard.dataset.postId !== state.draggingPostId) {
+    targetCard.classList.add("drag-over");
+  } else if (targetCol) {
+    targetCol.classList.add("col-drag-over");
+  }
 }
 
 function handleDragLeave(e) {
   const targetCard = e.target.closest(".post-card");
   if (targetCard && !targetCard.contains(e.relatedTarget)) {
     targetCard.classList.remove("drag-over");
+  }
+  const targetCol = e.target.closest(".shelf-column");
+  if (targetCol && !targetCol.contains(e.relatedTarget)) {
+    targetCol.classList.remove("col-drag-over");
   }
 }
 
@@ -452,28 +470,42 @@ async function handleDrop(e) {
   e.preventDefault();
 
   const targetCard = e.target.closest(".post-card");
-  if (!targetCard) return;
-  targetCard.classList.remove("drag-over");
+  const targetCol = e.target.closest(".shelf-column");
+  if (!targetCard && !targetCol) return;
 
   const draggedId = state.draggingPostId;
-  const targetId = targetCard.dataset.postId;
-  if (!draggedId || !targetId || draggedId === targetId) return;
-
   const fromIndex = state.posts.findIndex((p) => p.id === draggedId);
-  const toIndex = state.posts.findIndex((p) => p.id === targetId);
-  if (fromIndex === -1 || toIndex === -1) return;
+  if (fromIndex === -1) return;
 
   const reordered = [...state.posts];
   const [moved] = reordered.splice(fromIndex, 1);
-  reordered.splice(toIndex, 0, moved);
+
+  if (targetCol) {
+    moved.sectionId = targetCol.dataset.sectionId;
+  }
+
+  if (targetCard && targetCard.dataset.postId !== draggedId) {
+    const toIndex = reordered.findIndex((p) => p.id === targetCard.dataset.postId);
+    if (toIndex !== -1) {
+      reordered.splice(toIndex, 0, moved);
+    } else {
+      reordered.push(moved);
+    }
+  } else {
+    reordered.push(moved);
+  }
+
   state.posts = reordered.map((p, idx) => ({ ...p, order: idx }));
   renderPosts();
 
   try {
-    await savePostsOrder(state.currentBoardId, state.posts.map((p) => p.id));
-    showToast("Đã lưu thứ tự bài đăng!", "success");
+    await savePostsOrder(
+      state.currentBoardId,
+      state.posts.map((p) => ({ id: p.id, sectionId: p.sectionId || "" }))
+    );
+    showToast("Đã lưu vị trí bài đăng!", "success");
   } catch (err) {
-    showToast("Không thể lưu thứ tự bài đăng: " + getFriendlyError(err), "error");
+    showToast("Không thể lưu vị trí bài đăng: " + getFriendlyError(err), "error");
   }
 }
 
@@ -501,6 +533,7 @@ function updateAuthUI() {
   el.btnStats.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.btnBoardSettings.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.dragHint.classList.toggle("hidden", !(state.isAdmin && state.posts.length > 1));
+  el.btnAddSection.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
 
   if (loggedIn) {
     el.userName.textContent = state.user.displayName || state.user.email;
@@ -916,8 +949,13 @@ function isPostVisibleToCurrentUser(post) {
   return false;
 }
 
+function getBoardSections() {
+  return Array.isArray(state.boardSettings.sections) ? state.boardSettings.sections : [];
+}
+
 function renderPosts() {
   const keyword = state.searchQuery;
+  const sections = getBoardSections();
   const visiblePosts = state.posts.filter((post) => {
     if (!isPostVisibleToCurrentUser(post)) return false;
     if (!keyword) return true;
@@ -928,6 +966,63 @@ function renderPosts() {
   el.postCount.textContent = `${visiblePosts.length} bài đăng`;
   el.dragHint.classList.toggle("hidden", !(canDragReorder() && visiblePosts.length > 1));
 
+  // Chế độ Dạng Cột (Shelf) giống Padlet khi bảng có từ 1 cột trở lên
+  if (sections.length > 0) {
+    el.emptyBoard.classList.add("hidden");
+    el.postsGrid.className = "shelf-board";
+
+    const firstSectionId = sections[0].id;
+    const validIds = new Set(sections.map((s) => s.id));
+    const postsBySection = new Map(sections.map((s) => [s.id, []]));
+
+    for (const post of visiblePosts) {
+      const targetSecId = validIds.has(post.sectionId) ? post.sectionId : firstSectionId;
+      postsBySection.get(targetSecId).push(post);
+    }
+
+    const colsHTML = sections
+      .map((sec, idx) => {
+        const colPosts = postsBySection.get(sec.id) || [];
+        const canAdd = Boolean(state.user && state.boardExists);
+        const adminColBtns = state.isAdmin
+          ? `
+            <div class="shelf-col-actions">
+              ${idx > 0 ? `<button class="post-action-btn" type="button" data-col-action="left" data-sec-id="${escapeAttr(sec.id)}" title="Chuyển cột sang trái">◀</button>` : ""}
+              ${idx < sections.length - 1 ? `<button class="post-action-btn" type="button" data-col-action="right" data-sec-id="${escapeAttr(sec.id)}" title="Chuyển cột sang phải">▶</button>` : ""}
+              <button class="post-action-btn" type="button" data-col-action="rename" data-sec-id="${escapeAttr(sec.id)}" title="Đổi tên cột">✎</button>
+              <button class="post-action-btn delete" type="button" data-col-action="delete" data-sec-id="${escapeAttr(sec.id)}" title="Xóa cột">✕</button>
+            </div>
+          `
+          : "";
+
+        return `
+          <section class="shelf-column" data-section-id="${escapeAttr(sec.id)}">
+            <div class="shelf-col-header">
+              <div style="min-width:0;display:flex;align-items:baseline;">
+                <h2 class="shelf-col-title">${escapeHtml(sec.title)}</h2>
+                <span class="shelf-col-count">(${colPosts.length})</span>
+              </div>
+              ${adminColBtns}
+            </div>
+            ${canAdd ? `<button class="shelf-add-btn" type="button" data-action="add-in-section" data-section-id="${escapeAttr(sec.id)}" title="Đăng bài vào cột ${escapeAttr(sec.title)}" aria-label="Đăng bài vào cột ${escapeAttr(sec.title)}">+</button>` : ""}
+            <div class="shelf-col-posts" data-section-dropzone="${escapeAttr(sec.id)}">
+              ${colPosts.map((post) => renderPostCardHTML(post)).join("")}
+            </div>
+          </section>
+        `;
+      })
+      .join("");
+
+    const addColCard = state.isAdmin
+      ? `<button class="shelf-add-column-card" type="button" data-col-action="add">+ Thêm cột mới</button>`
+      : "";
+
+    el.postsGrid.innerHTML = colsHTML + addColCard;
+    return;
+  }
+
+  // Chế độ Lưới tự do mặc định (khi chưa chia cột)
+  el.postsGrid.className = "posts-grid";
   if (visiblePosts.length === 0) {
     el.postsGrid.innerHTML = "";
     el.emptyBoard.classList.remove("hidden");
@@ -936,6 +1031,57 @@ function renderPosts() {
 
   el.emptyBoard.classList.add("hidden");
   el.postsGrid.innerHTML = visiblePosts.map((post) => renderPostCardHTML(post)).join("");
+}
+
+async function handleAddSectionPrompt() {
+  if (!state.isAdmin) return;
+  const title = window.prompt("Nhập tên cột / nhóm mới (ví dụ: Tài liệu, Nhóm 1, Nhóm 2...):");
+  if (!title || !title.trim()) return;
+
+  const sections = [...getBoardSections()];
+  const newSec = { id: `sec_${Date.now()}`, title: title.trim() };
+  sections.push(newSec);
+
+  try {
+    await saveBoardSections(state.currentBoardId, sections);
+    showToast(`Đã thêm cột "${newSec.title}"!`, "success");
+  } catch (err) {
+    showToast("Không thể thêm cột: " + getFriendlyError(err), "error");
+  }
+}
+
+async function handleColumnAction(action, secId) {
+  if (!state.isAdmin) return;
+  const sections = [...getBoardSections()];
+  const idx = sections.findIndex((s) => s.id === secId);
+
+  if (action === "add") {
+    await handleAddSectionPrompt();
+    return;
+  }
+  if (idx === -1) return;
+
+  if (action === "rename") {
+    const nextTitle = window.prompt("Đổi tên cột:", sections[idx].title);
+    if (!nextTitle || !nextTitle.trim()) return;
+    sections[idx] = { ...sections[idx], title: nextTitle.trim() };
+  } else if (action === "left" && idx > 0) {
+    const [moved] = sections.splice(idx, 1);
+    sections.splice(idx - 1, 0, moved);
+  } else if (action === "right" && idx < sections.length - 1) {
+    const [moved] = sections.splice(idx, 1);
+    sections.splice(idx + 1, 0, moved);
+  } else if (action === "delete") {
+    const ok = window.confirm(`Xóa cột "${sections[idx].title}"? (Các bài viết bên trong sẽ không bị mất, sẽ chuyển về cột đầu tiên hoặc lưới chung).`);
+    if (!ok) return;
+    sections.splice(idx, 1);
+  }
+
+  try {
+    await saveBoardSections(state.currentBoardId, sections);
+  } catch (err) {
+    showToast("Không thể cập nhật cột: " + getFriendlyError(err), "error");
+  }
 }
 
 function renderPostCardHTML(post) {
@@ -1145,8 +1291,19 @@ async function handleGridClick(e) {
     return;
   }
 
+  const colBtn = e.target.closest("button[data-col-action]");
+  if (colBtn) {
+    await handleColumnAction(colBtn.dataset.colAction, colBtn.dataset.secId);
+    return;
+  }
+
   const actionBtn = e.target.closest("button[data-action]");
   if (!actionBtn) return;
+
+  if (actionBtn.dataset.action === "add-in-section") {
+    openPostModal(null, actionBtn.dataset.sectionId);
+    return;
+  }
 
   const action = actionBtn.dataset.action;
   const postId = actionBtn.dataset.id || actionBtn.dataset.postId;
@@ -1308,7 +1465,7 @@ function syncPollOptionsFromInputs() {
   });
 }
 
-function openPostModal(post) {
+function openPostModal(post, presetSectionId = "") {
   if (!state.user) {
     showToast("Vui lòng đăng nhập Google để đăng bài.", "warning");
     return;
@@ -1317,6 +1474,19 @@ function openPostModal(post) {
   el.postForm.reset();
   state.pendingFile = null;
   el.postTypeGroup.classList.toggle("hidden", !state.isAdmin);
+
+  const sections = getBoardSections();
+  if (sections.length > 0) {
+    el.postSectionGroup.classList.remove("hidden");
+    el.postSectionSelect.innerHTML = sections
+      .map((s) => `<option value="${escapeAttr(s.id)}">${escapeHtml(s.title)}</option>`)
+      .join("");
+    const chosenId = presetSectionId || post?.sectionId || sections[0].id;
+    el.postSectionSelect.value = sections.some((s) => s.id === chosenId) ? chosenId : sections[0].id;
+  } else {
+    el.postSectionGroup.classList.add("hidden");
+    el.postSectionSelect.innerHTML = "";
+  }
 
   if (post) {
     el.postModalTitle.textContent = "Chỉnh sửa bài đăng";
@@ -1479,9 +1649,14 @@ async function handlePostFormSubmit(e) {
       attachment = await uploadFileToDrive(state.pendingFile);
     }
 
+    const selectedSec = el.postSectionGroup.classList.contains("hidden")
+      ? ""
+      : (el.postSectionSelect.value || "");
+
     const payload = {
       title,
       content,
+      sectionId: selectedSec,
       cardColor: state.selectedCardColor,
       fileUrl: attachment.fileUrl,
       fileName: attachment.fileName,
