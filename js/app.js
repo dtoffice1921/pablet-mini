@@ -1,9 +1,13 @@
 import {
+  DEFAULT_BOARD_ID,
   isFirebaseReady,
   isAdminUser,
   loginWithGoogle,
   logoutUser,
   subscribeAuth,
+  subscribeBoardsList,
+  createBoard,
+  deleteBoard,
   subscribeBoardSettings,
   saveBoardSettings,
   subscribePosts,
@@ -31,14 +35,20 @@ const state = {
   user: null,
   isAdmin: false,
   isDemoMode: !isFirebaseReady(),
+  currentBoardId: getBoardIdFromUrl(),
+  boardExists: true,
   boardSettings: { ...DEFAULT_BOARD_SETTINGS },
+  boardsList: [],
   posts: [],
   commentsByPost: new Map(),
   commentUnsubscribers: new Map(),
+  boardSettingsUnsub: null,
+  postsUnsub: null,
+  boardsListUnsub: null,
   searchQuery: "",
   selectedCardColor: "#ffffff",
   selectedBoardBg: "slate",
-  // Trạng thái tệp trong hộp thoại tạo/sửa bài
+  selectedNewBoardBg: "slate",
   pendingFile: null,
   existingAttachment: {
     fileUrl: "",
@@ -55,6 +65,8 @@ const el = {
   boardTitle: document.getElementById("boardTitle"),
   boardDescription: document.getElementById("boardDescription"),
   adminBadge: document.getElementById("adminBadge"),
+  btnManageBoards: document.getElementById("btnManageBoards"),
+  btnShareBoard: document.getElementById("btnShareBoard"),
   btnBoardSettings: document.getElementById("btnBoardSettings"),
   btnLogin: document.getElementById("btnLogin"),
   userChip: document.getElementById("userChip"),
@@ -86,6 +98,22 @@ const el = {
   btnRemoveFile: document.getElementById("btnRemoveFile"),
   btnSubmitPost: document.getElementById("btnSubmitPost"),
   btnSubmitPostText: document.getElementById("btnSubmitPostText"),
+  // Modal Quản lý nhiều bảng
+  boardsModal: document.getElementById("boardsModal"),
+  btnOpenCreateBoard: document.getElementById("btnOpenCreateBoard"),
+  createBoardForm: document.getElementById("createBoardForm"),
+  newBoardTitleInput: document.getElementById("newBoardTitleInput"),
+  newBoardDescInput: document.getElementById("newBoardDescInput"),
+  newBoardBgPicker: document.getElementById("newBoardBgPicker"),
+  btnCancelCreateBoard: document.getElementById("btnCancelCreateBoard"),
+  btnCreateBoardSubmit: document.getElementById("btnCreateBoardSubmit"),
+  boardsList: document.getElementById("boardsList"),
+  // Modal Chia sẻ & QR
+  shareModal: document.getElementById("shareModal"),
+  shareBoardName: document.getElementById("shareBoardName"),
+  shareQrImg: document.getElementById("shareQrImg"),
+  shareLinkInput: document.getElementById("shareLinkInput"),
+  btnCopyShareLink: document.getElementById("btnCopyShareLink"),
   // Modal cài đặt bảng
   settingsModal: document.getElementById("settingsModal"),
   settingsForm: document.getElementById("settingsForm"),
@@ -103,101 +131,6 @@ const el = {
 };
 
 /* ==========================================================================
-   Dữ liệu mẫu kiểm tra giao diện Masonry (khi chưa cấu hình Firebase)
-   ========================================================================== */
-function createSampleSvgImage(title, subtitle, bg1, bg2) {
-  const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480">
-      <defs>
-        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="${bg1}"/>
-          <stop offset="100%" stop-color="${bg2}"/>
-        </linearGradient>
-      </defs>
-      <rect width="800" height="480" fill="url(#g)" rx="20"/>
-      <circle cx="670" cy="110" r="85" fill="rgba(255,255,255,0.16)"/>
-      <circle cx="130" cy="390" r="110" fill="rgba(255,255,255,0.12)"/>
-      <text x="56" y="215" fill="#ffffff" font-family="sans-serif" font-size="38" font-weight="700">${title}</text>
-      <text x="56" y="268" fill="rgba(255,255,255,0.9)" font-family="sans-serif" font-size="22">${subtitle}</text>
-    </svg>
-  `.trim();
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const DEMO_POSTS = [
-  {
-    id: "demo-1",
-    title: "Chào mừng đến với bảng tương tác Pablet Mini",
-    content: "Đây là dữ liệu mẫu giúp bạn kiểm tra bố cục lưới xếp gạch (Masonry) trên máy tính và điện thoại.\n\nSau khi điền khóa Firebase và Google Apps Script vào tệp js/config.js, mọi bài đăng sẽ đồng bộ theo thời gian thực!",
-    cardColor: "#dbeafe",
-    fileUrl: createSampleSvgImage("Pablet Mini Realtime", "Chia sẻ bài viết, ảnh và tài liệu tức thì", "#2563eb", "#0ea5e9"),
-    fileName: "gioi-thieu-pablet-mini.png",
-    fileType: "image",
-    authorUid: "demo-admin",
-    authorName: "Quản trị viên Pablet Mini",
-    authorPhoto: "",
-    likedBy: ["u1", "u2", "u3"],
-    createdAt: { toDate: () => new Date(Date.now() - 1000 * 60 * 15) }
-  },
-  {
-    id: "demo-2",
-    title: "Phiếu bài tập tuần 12 (Tài liệu mẫu)",
-    content: "Các bạn tải phiếu bài tập PDF bên dưới, hoàn thành và chụp ảnh bài làm đăng trực tiếp lên bảng nhé.",
-    cardColor: "#fef9c3",
-    fileUrl: "https://drive.google.com/",
-    fileName: "Phieu_Bai_Tap_Tuan_12.pdf",
-    fileType: "document",
-    authorUid: "demo-teacher",
-    authorName: "Cô Minh Anh",
-    authorPhoto: "",
-    likedBy: ["u1", "u2"],
-    createdAt: { toDate: () => new Date(Date.now() - 1000 * 60 * 50) }
-  },
-  {
-    id: "demo-3",
-    title: "Ghi chú nhanh về tính năng nén ảnh",
-    content: "Ảnh chụp từ điện thoại dung lượng lớn sẽ tự động được nén xuống chiều rộng tối đa 1600px (chất lượng 0.8) ngay trên trình duyệt trước khi gửi lên Google Drive.",
-    cardColor: "#dcfce7",
-    fileUrl: "",
-    fileName: "",
-    fileType: "none",
-    authorUid: "demo-student-1",
-    authorName: "Nguyễn Hoàng Nam",
-    authorPhoto: "",
-    likedBy: ["u1"],
-    createdAt: { toDate: () => new Date(Date.now() - 1000 * 60 * 120) }
-  },
-  {
-    id: "demo-4",
-    title: "Sơ đồ thí nghiệm thực hành nhóm 2",
-    content: "Nhóm 2 gửi hình minh họa bố trí thí nghiệm. Bấm vào ảnh để xem chế độ phóng to (Lightbox).",
-    cardColor: "#fce7f3",
-    fileUrl: createSampleSvgImage("Thí nghiệm Nhóm 2", "Bấm vào ảnh để mở chế độ Lightbox", "#db2777", "#f97316"),
-    fileName: "so-do-thi-nghiem.jpg",
-    fileType: "image",
-    authorUid: "demo-student-2",
-    authorName: "Trần Thảo Vy",
-    authorPhoto: "",
-    likedBy: ["u1", "u2", "u3", "u4"],
-    createdAt: { toDate: () => new Date(Date.now() - 1000 * 60 * 240) }
-  },
-  {
-    id: "demo-5",
-    title: "Gợi ý màu nền thẻ pastel",
-    content: "Pablet Mini hỗ trợ 6 gam màu pastel dịu mắt giúp phân loại nhóm bài viết, ý tưởng thảo luận hoặc sản phẩm học sinh dễ dàng.",
-    cardColor: "#ede9fe",
-    fileUrl: "",
-    fileName: "",
-    fileType: "none",
-    authorUid: "demo-student-3",
-    authorName: "Lê Quốc Bảo",
-    authorPhoto: "",
-    likedBy: [],
-    createdAt: { toDate: () => new Date(Date.now() - 1000 * 60 * 360) }
-  }
-];
-
-/* ==========================================================================
    Khởi chạy ứng dụng
    ========================================================================== */
 function init() {
@@ -207,15 +140,6 @@ function init() {
     el.demoBanner.classList.remove("hidden");
     el.loadingBoard.classList.add("hidden");
     applyBoardSettings(DEFAULT_BOARD_SETTINGS);
-    state.posts = DEMO_POSTS;
-    state.commentsByPost.set("demo-1", [
-      {
-        id: "c1",
-        authorUid: "demo-student-1",
-        authorName: "Nguyễn Hoàng Nam",
-        text: "Giao diện rất gọn và dễ nhìn trên điện thoại!"
-      }
-    ]);
     renderPosts();
     return;
   }
@@ -225,17 +149,111 @@ function init() {
     state.user = user;
     state.isAdmin = isAdminUser(user);
     updateAuthUI();
+
+    if (state.isAdmin && !state.boardsListUnsub) {
+      state.boardsListUnsub = subscribeBoardsList(
+        (boards) => {
+          state.boardsList = boards;
+          renderBoardsList();
+        },
+        (err) => console.error("Lỗi tải danh sách bảng:", err)
+      );
+    } else if (!state.isAdmin && state.boardsListUnsub) {
+      state.boardsListUnsub();
+      state.boardsListUnsub = null;
+      state.boardsList = [];
+    }
+
     renderPosts();
   });
 
-  // Lắng nghe cấu hình bảng theo thời gian thực
-  subscribeBoardSettings(
-    (settings) => applyBoardSettings(settings),
+  // Kết nối bảng theo tham số URL ?board=...
+  connectToBoard(state.currentBoardId);
+
+  // Hỗ trợ nút Back / Forward của trình duyệt khi chuyển bảng
+  window.addEventListener("popstate", () => {
+    const nextBoardId = getBoardIdFromUrl();
+    if (nextBoardId !== state.currentBoardId) {
+      connectToBoard(nextBoardId);
+    }
+  });
+}
+
+/**
+ * Đọc mã bảng từ tham số ?board=... trên thanh địa chỉ.
+ */
+function getBoardIdFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const raw = (params.get("board") || "").trim();
+  return raw || DEFAULT_BOARD_ID;
+}
+
+/**
+ * Tạo đường dẫn chia sẻ hoàn chỉnh cho một bảng cụ thể.
+ */
+function buildBoardShareUrl(boardId) {
+  const url = new URL(window.location.href);
+  url.hash = "";
+  if (!boardId || boardId === DEFAULT_BOARD_ID) {
+    url.searchParams.delete("board");
+  } else {
+    url.searchParams.set("board", boardId);
+  }
+  return url.toString();
+}
+
+/**
+ * Chuyển sang một bảng thảo luận khác, hủy đăng ký các luồng lắng nghe cũ và nạp dữ liệu mới.
+ */
+function switchBoard(boardId) {
+  const targetId = boardId || DEFAULT_BOARD_ID;
+  const nextUrl = buildBoardShareUrl(targetId);
+  if (window.location.href !== nextUrl) {
+    window.history.pushState({ boardId: targetId }, "", nextUrl);
+  }
+  connectToBoard(targetId);
+  closeModal("boardsModal");
+}
+
+function connectToBoard(boardId) {
+  // Dọn dẹp luồng lắng nghe của bảng cũ
+  if (state.boardSettingsUnsub) {
+    state.boardSettingsUnsub();
+    state.boardSettingsUnsub = null;
+  }
+  if (state.postsUnsub) {
+    state.postsUnsub();
+    state.postsUnsub = null;
+  }
+  for (const unsub of state.commentUnsubscribers.values()) {
+    unsub();
+  }
+  state.commentUnsubscribers.clear();
+  state.commentsByPost.clear();
+
+  state.currentBoardId = boardId || DEFAULT_BOARD_ID;
+  state.posts = [];
+  state.searchQuery = "";
+  el.searchInput.value = "";
+  el.postsGrid.innerHTML = "";
+  el.emptyBoard.classList.add("hidden");
+  el.loadingBoard.classList.remove("hidden");
+
+  // Lắng nghe thông tin bảng hiện tại
+  state.boardSettingsUnsub = subscribeBoardSettings(
+    state.currentBoardId,
+    (settings, exists) => {
+      state.boardExists = exists;
+      applyBoardSettings(settings);
+      updateAuthUI();
+      renderBoardsList();
+    },
     (err) => showToast("Không thể tải cài đặt bảng: " + getFriendlyError(err), "error")
   );
 
-  // Lắng nghe danh sách bài đăng theo thời gian thực
-  subscribePosts(
+  // Lắng nghe bài đăng của bảng hiện tại
+  state.postsUnsub = subscribePosts(
+    state.currentBoardId,
     (posts) => {
       el.loadingBoard.classList.add("hidden");
       state.posts = posts;
@@ -253,16 +271,15 @@ function init() {
    Gắn sự kiện giao diện
    ========================================================================== */
 function bindEvents() {
-  // Đăng nhập / Đăng xuất
   el.btnLogin.addEventListener("click", handleLogin);
   el.btnLogout.addEventListener("click", handleLogout);
 
-  // Mở hộp thoại đăng bài mới
   el.btnNewPostTop.addEventListener("click", () => openPostModal(null));
   el.fabAddPost.addEventListener("click", () => openPostModal(null));
 
-  // Mở hộp thoại cài đặt bảng
   el.btnBoardSettings.addEventListener("click", openSettingsModal);
+  el.btnManageBoards.addEventListener("click", openBoardsModal);
+  el.btnShareBoard.addEventListener("click", () => openShareModal(state.currentBoardId, state.boardSettings.title));
 
   // Tìm kiếm tức thì
   el.searchInput.addEventListener("input", (e) => {
@@ -270,19 +287,37 @@ function bindEvents() {
     renderPosts();
   });
 
-  // Chọn màu nền thẻ
+  // Chọn màu nền thẻ & màu nền bảng
   el.colorPicker.addEventListener("click", (e) => {
     const swatch = e.target.closest(".color-swatch");
-    if (!swatch) return;
-    selectCardColor(swatch.dataset.color);
+    if (swatch) selectCardColor(swatch.dataset.color);
   });
 
-  // Chọn màu nền bảng
   el.boardBgPicker.addEventListener("click", (e) => {
     const swatch = e.target.closest(".bg-swatch");
-    if (!swatch) return;
-    selectBoardBg(swatch.dataset.bg);
+    if (swatch) selectBoardBg(swatch.dataset.bg);
   });
+
+  el.newBoardBgPicker.addEventListener("click", (e) => {
+    const swatch = e.target.closest(".bg-swatch");
+    if (swatch) selectNewBoardBg(swatch.dataset.bg);
+  });
+
+  // Quản lý bảng mới
+  el.btnOpenCreateBoard.addEventListener("click", () => {
+    el.createBoardForm.classList.remove("hidden");
+    el.newBoardTitleInput.focus();
+  });
+  el.btnCancelCreateBoard.addEventListener("click", () => {
+    el.createBoardForm.classList.add("hidden");
+    el.createBoardForm.reset();
+    selectNewBoardBg("slate");
+  });
+  el.createBoardForm.addEventListener("submit", handleCreateBoardSubmit);
+  el.boardsList.addEventListener("click", handleBoardsListClick);
+
+  // Sao chép đường dẫn chia sẻ
+  el.btnCopyShareLink.addEventListener("click", handleCopyShareLink);
 
   // Chọn và gỡ tệp đính kèm
   el.postFileInput.addEventListener("change", handleFileSelect);
@@ -300,18 +335,18 @@ function bindEvents() {
     }
   });
 
-  // Đóng hộp thoại bằng phím Escape
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeModal("lightboxModal");
       if (!state.isSubmitting) {
         closeModal("postModal");
         closeModal("settingsModal");
+        closeModal("boardsModal");
+        closeModal("shareModal");
       }
     }
   });
 
-  // Ủy quyền sự kiện trên lưới bài đăng (sửa, xóa, thả tim, xem ảnh, gửi/xóa bình luận)
   el.postsGrid.addEventListener("click", handleGridClick);
   el.postsGrid.addEventListener("submit", handleGridSubmit);
 }
@@ -321,19 +356,23 @@ function bindEvents() {
    ========================================================================== */
 function updateAuthUI() {
   const loggedIn = Boolean(state.user);
+  const canPost = loggedIn && state.boardExists;
 
   el.btnLogin.classList.toggle("hidden", loggedIn);
   el.userChip.classList.toggle("hidden", !loggedIn);
-  el.btnNewPostTop.classList.toggle("hidden", !loggedIn);
-  el.fabAddPost.classList.toggle("hidden", !loggedIn);
+  el.btnNewPostTop.classList.toggle("hidden", !canPost);
+  el.fabAddPost.classList.toggle("hidden", !canPost);
 
   el.adminBadge.classList.toggle("hidden", !state.isAdmin);
-  el.btnBoardSettings.classList.toggle("hidden", !state.isAdmin);
+  el.btnManageBoards.classList.toggle("hidden", !state.isAdmin);
+  el.btnBoardSettings.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
 
   if (loggedIn) {
     el.userName.textContent = state.user.displayName || state.user.email;
     el.userAvatar.src = state.user.photoURL || buildFallbackAvatar(state.user.displayName || "U");
-    el.emptyBoardHint.textContent = "Nhấn nút 'Đăng bài mới' hoặc dấu '+' ở góc dưới để tạo bài viết đầu tiên.";
+    el.emptyBoardHint.textContent = state.boardExists
+      ? "Nhấn nút 'Đăng bài mới' hoặc dấu '+' ở góc dưới để tạo bài viết đầu tiên."
+      : "Bảng thảo luận này không tồn tại. Hãy kiểm tra lại đường dẫn hoặc mã QR.";
   } else {
     el.emptyBoardHint.textContent = "Hãy đăng nhập bằng tài khoản Google để bắt đầu chia sẻ bài viết đầu tiên.";
   }
@@ -376,12 +415,161 @@ async function handleLogout() {
 }
 
 /* ==========================================================================
+   Quản lý nhiều bảng (Boards Manager) & Chia sẻ Mã QR
+   ========================================================================== */
+function openBoardsModal() {
+  if (!state.isAdmin) return;
+  el.createBoardForm.classList.add("hidden");
+  renderBoardsList();
+  openModal("boardsModal");
+}
+
+function renderBoardsList() {
+  if (!el.boardsList) return;
+
+  const allBoards = [
+    {
+      id: DEFAULT_BOARD_ID,
+      title: "Bảng chung (Mặc định)",
+      description: "Bảng gốc ban đầu của Pablet Mini — lưu giữ các bài đăng mặc định.",
+      isDefault: true
+    },
+    ...state.boardsList
+  ];
+
+  el.boardsList.innerHTML = allBoards
+    .map((board) => {
+      const isActive = board.id === state.currentBoardId;
+      return `
+        <div class="board-item ${isActive ? "active" : ""}">
+          <div class="board-item-info">
+            <div class="board-item-title-row">
+              <span class="board-item-title">${escapeHtml(board.title || "Bảng chưa đặt tên")}</span>
+              ${isActive ? `<span class="board-item-badge">Đang mở</span>` : ""}
+            </div>
+            <p class="board-item-desc">${escapeHtml(board.description || "Chưa có mô tả")}</p>
+          </div>
+          <div class="board-item-actions">
+            ${!isActive ? `<button class="btn btn-primary btn-sm" type="button" data-board-action="open" data-board-id="${escapeAttr(board.id)}">Mở</button>` : ""}
+            <button class="btn btn-ghost btn-sm" type="button" data-board-action="share" data-board-id="${escapeAttr(board.id)}" data-board-title="${escapeAttr(board.title || "")}">QR</button>
+            ${!board.isDefault ? `<button class="btn btn-danger-ghost btn-sm" type="button" data-board-action="delete" data-board-id="${escapeAttr(board.id)}" data-board-title="${escapeAttr(board.title || "")}">Xóa</button>` : ""}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function selectNewBoardBg(bgKey) {
+  state.selectedNewBoardBg = bgKey;
+  el.newBoardBgPicker.querySelectorAll(".bg-swatch").forEach((btn) => {
+    btn.classList.toggle("selected", btn.dataset.bg === bgKey);
+  });
+}
+
+async function handleCreateBoardSubmit(e) {
+  e.preventDefault();
+  if (!state.isAdmin || !state.user) return;
+
+  const title = el.newBoardTitleInput.value.trim();
+  const description = el.newBoardDescInput.value.trim();
+  if (!title) {
+    showToast("Vui lòng nhập tên bảng thảo luận.", "warning");
+    return;
+  }
+
+  const spinner = el.btnCreateBoardSubmit.querySelector(".btn-spinner");
+  try {
+    el.btnCreateBoardSubmit.disabled = true;
+    spinner.classList.remove("hidden");
+
+    const newBoardId = await createBoard(
+      { title, description, background: state.selectedNewBoardBg },
+      state.user
+    );
+
+    el.createBoardForm.reset();
+    el.createBoardForm.classList.add("hidden");
+    selectNewBoardBg("slate");
+    showToast(`Đã tạo bảng "${title}"!`, "success");
+    switchBoard(newBoardId);
+  } catch (err) {
+    showToast("Không thể tạo bảng mới: " + getFriendlyError(err), "error");
+  } finally {
+    el.btnCreateBoardSubmit.disabled = false;
+    spinner.classList.add("hidden");
+  }
+}
+
+async function handleBoardsListClick(e) {
+  const btn = e.target.closest("button[data-board-action]");
+  if (!btn) return;
+
+  const action = btn.dataset.boardAction;
+  const boardId = btn.dataset.boardId;
+  const boardTitle = btn.dataset.boardTitle || "";
+
+  if (action === "open") {
+    switchBoard(boardId);
+    return;
+  }
+
+  if (action === "share") {
+    openShareModal(boardId, boardTitle || state.boardSettings.title);
+    return;
+  }
+
+  if (action === "delete") {
+    const ok = window.confirm(`Bạn có chắc muốn xóa bảng "${boardTitle}" và toàn bộ bài đăng bên trong?`);
+    if (!ok) return;
+    try {
+      btn.disabled = true;
+      await deleteBoard(boardId);
+      showToast(`Đã xóa bảng "${boardTitle}".`, "success");
+      if (state.currentBoardId === boardId) {
+        switchBoard(DEFAULT_BOARD_ID);
+      }
+    } catch (err) {
+      showToast("Không thể xóa bảng: " + getFriendlyError(err), "error");
+      btn.disabled = false;
+    }
+  }
+}
+
+function openShareModal(boardId, title) {
+  const shareUrl = buildBoardShareUrl(boardId);
+  el.shareBoardName.textContent = title || "Pablet Mini";
+  el.shareLinkInput.value = shareUrl;
+
+  const primaryQr = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&ecc=M&margin=12&data=${encodeURIComponent(shareUrl)}`;
+  const fallbackQr = `https://quickchart.io/qr?size=360&text=${encodeURIComponent(shareUrl)}`;
+  el.shareQrImg.onerror = () => {
+    if (el.shareQrImg.src !== fallbackQr) {
+      el.shareQrImg.src = fallbackQr;
+    }
+  };
+  el.shareQrImg.src = primaryQr;
+  openModal("shareModal");
+}
+
+async function handleCopyShareLink() {
+  const url = el.shareLinkInput.value;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("Đã sao chép đường dẫn bảng! Bạn có thể dán gửi cho học sinh.", "success");
+  } catch {
+    el.shareLinkInput.select();
+    document.execCommand("copy");
+    showToast("Đã sao chép đường dẫn bảng!", "success");
+  }
+}
+
+/* ==========================================================================
    Đồng bộ bình luận theo thời gian thực cho từng bài đăng
    ========================================================================== */
 function syncCommentListeners(posts) {
   const activeIds = new Set(posts.map((p) => p.id));
 
-  // Hủy lắng nghe các bài đăng đã bị xóa
   for (const [postId, unsub] of state.commentUnsubscribers.entries()) {
     if (!activeIds.has(postId)) {
       unsub();
@@ -390,10 +578,10 @@ function syncCommentListeners(posts) {
     }
   }
 
-  // Đăng ký lắng nghe bình luận cho bài đăng mới
   for (const post of posts) {
     if (!state.commentUnsubscribers.has(post.id)) {
       const unsub = subscribeComments(
+        state.currentBoardId,
         post.id,
         (comments) => {
           state.commentsByPost.set(post.id, comments);
@@ -486,7 +674,7 @@ function renderPostCardHTML(post) {
         <button class="comment-submit" type="submit">Gửi</button>
       </form>
     `
-    : `<p class="comment-login-hint">${state.isDemoMode ? "Cấu hình Firebase để bật bình luận thời gian thực." : "Đăng nhập Google để thả tim và bình luận."}</p>`;
+    : `<p class="comment-login-hint">Đăng nhập Google để thả tim và bình luận.</p>`;
 
   return `
     <article class="post-card" data-post-id="${escapeAttr(post.id)}" style="background-color: ${cardBg};">
@@ -562,19 +750,12 @@ function renderCommentsListHTML(postId, comments) {
     .join("");
 }
 
-/**
- * Cập nhật riêng vùng bình luận của một thẻ để tránh vẽ lại toàn bộ lưới khi có bình luận mới.
- */
 function updateCardCommentsDOM(postId) {
   const comments = state.commentsByPost.get(postId) || [];
   const listEl = el.postsGrid.querySelector(`[data-comments-list="${CSS.escape(postId)}"]`);
   const countEl = el.postsGrid.querySelector(`[data-comment-count="${CSS.escape(postId)}"]`);
-  if (listEl) {
-    listEl.innerHTML = renderCommentsListHTML(postId, comments);
-  }
-  if (countEl) {
-    countEl.textContent = String(comments.length);
-  }
+  if (listEl) listEl.innerHTML = renderCommentsListHTML(postId, comments);
+  if (countEl) countEl.textContent = String(comments.length);
 }
 
 /* ==========================================================================
@@ -594,10 +775,6 @@ async function handleGridClick(e) {
   const postId = actionBtn.dataset.id || actionBtn.dataset.postId;
 
   if (action === "like") {
-    if (state.isDemoMode) {
-      showToast("Hãy cấu hình Firebase trong js/config.js để thả tim và lưu thời gian thực.", "warning");
-      return;
-    }
     if (!state.user) {
       showToast("Vui lòng đăng nhập Google để thả tim bài viết.", "warning");
       return;
@@ -606,7 +783,7 @@ async function handleGridClick(e) {
     if (!post) return;
     const isLiked = Array.isArray(post.likedBy) && post.likedBy.includes(state.user.uid);
     try {
-      await togglePostLike(postId, state.user.uid, isLiked);
+      await togglePostLike(state.currentBoardId, postId, state.user.uid, isLiked);
     } catch (err) {
       showToast("Không thể cập nhật lượt thích: " + getFriendlyError(err), "error");
     }
@@ -623,7 +800,7 @@ async function handleGridClick(e) {
     const confirmed = window.confirm("Bạn có chắc muốn xóa bài đăng này? Hành động không thể hoàn tác.");
     if (!confirmed) return;
     try {
-      await deletePost(postId);
+      await deletePost(state.currentBoardId, postId);
       showToast("Đã xóa bài đăng.", "success");
     } catch (err) {
       showToast("Không thể xóa bài đăng: " + getFriendlyError(err), "error");
@@ -635,7 +812,7 @@ async function handleGridClick(e) {
     const commentId = actionBtn.dataset.commentId;
     if (!commentId) return;
     try {
-      await deleteComment(postId, commentId);
+      await deleteComment(state.currentBoardId, postId, commentId);
       showToast("Đã xóa bình luận.", "info");
     } catch (err) {
       showToast("Không thể xóa bình luận: " + getFriendlyError(err), "error");
@@ -661,7 +838,7 @@ async function handleGridSubmit(e) {
 
   try {
     submitBtn.disabled = true;
-    await addComment(postId, text, state.user);
+    await addComment(state.currentBoardId, postId, text, state.user);
     input.value = "";
   } catch (err) {
     showToast("Không thể gửi bình luận: " + getFriendlyError(err), "error");
@@ -795,7 +972,6 @@ async function handlePostFormSubmit(e) {
   try {
     let attachment = { ...state.existingAttachment };
 
-    // Nếu người dùng chọn tệp mới, nén ảnh (nếu là ảnh) và đẩy lên Google Drive
     if (state.pendingFile) {
       attachment = await uploadFileToDrive(state.pendingFile);
     }
@@ -810,10 +986,10 @@ async function handlePostFormSubmit(e) {
     };
 
     if (editingId) {
-      await updatePost(editingId, payload);
+      await updatePost(state.currentBoardId, editingId, payload);
       showToast("Đã cập nhật bài đăng!", "success");
     } else {
-      await createPost(payload, state.user);
+      await createPost(state.currentBoardId, payload, state.user);
       showToast("Đã đăng bài lên bảng thành công!", "success");
     }
 
@@ -833,7 +1009,7 @@ function setPostSubmitting(loading, labelText) {
 }
 
 /* ==========================================================================
-   Hộp thoại Cài đặt bảng (Quản trị viên)
+   Hộp thoại Cài đặt bảng hiện tại (Quản trị viên)
    ========================================================================== */
 function openSettingsModal() {
   if (!state.isAdmin) return;
@@ -865,7 +1041,7 @@ async function handleSettingsFormSubmit(e) {
   try {
     el.btnSaveSettings.disabled = true;
     spinner.classList.remove("hidden");
-    await saveBoardSettings({
+    await saveBoardSettings(state.currentBoardId, {
       title,
       description,
       background: state.selectedBoardBg
@@ -956,7 +1132,7 @@ function getFriendlyError(err) {
   if (!err) return "Đã xảy ra lỗi không xác định.";
   const code = err.code || "";
   if (code === "permission-denied") {
-    return "Bạn không có quyền thực hiện thao tác này (kiểm tra lại Firestore Rules hoặc danh sách quản trị viên).";
+    return "Bạn không có quyền thực hiện thao tác này (hãy chắc chắn bạn đã Publish bản firestore.rules mới).";
   }
   if (code === "auth/unauthorized-domain") {
     return "Tên miền hiện tại chưa được cấp phép trong Firebase Authentication (Authorized domains).";

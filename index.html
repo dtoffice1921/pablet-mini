@@ -37,13 +37,33 @@
       </div>
 
       <div class="topbar-actions">
+        <!-- Nút Quản lý nhiều bảng (chỉ hiện với quản trị viên) -->
+        <button id="btnManageBoards" class="btn btn-ghost hidden" type="button" title="Quản lý các bảng thảo luận">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path>
+          </svg>
+          <span class="btn-label">Các bảng</span>
+        </button>
+
+        <!-- Nút Chia sẻ & Mã QR cho học sinh -->
+        <button id="btnShareBoard" class="btn btn-ghost" type="button" title="Chia sẻ đường dẫn và mã QR">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7"></rect>
+            <rect x="14" y="3" width="7" height="7"></rect>
+            <rect x="3" y="14" width="7" height="7"></rect>
+            <path d="M14 14h3v3h-3z"></path>
+            <path d="M20 14v7h-7"></path>
+          </svg>
+          <span class="btn-label">Chia sẻ / QR</span>
+        </button>
+
         <!-- Nút cài đặt bảng (chỉ hiện với quản trị viên) -->
-        <button id="btnBoardSettings" class="btn btn-ghost hidden" type="button" title="Cài đặt bảng">
+        <button id="btnBoardSettings" class="btn btn-ghost hidden" type="button" title="Cài đặt bảng hiện tại">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-          <span class="btn-label">Cài đặt bảng</span>
+          <span class="btn-label">Cài đặt</span>
         </button>
 
         <!-- Khu vực tài khoản -->
@@ -151,7 +171,7 @@
             id="postTitleInput"
             type="text"
             maxlength="140"
-            placeholder="Ví dụ: Tổng hợp công thức Vật lý chương 1..."
+            placeholder="Ví dụ: Nhóm 1 - Kết quả thí nghiệm Trọng lực..."
             required
           />
         </div>
@@ -162,7 +182,7 @@
             id="postContentInput"
             rows="4"
             maxlength="3000"
-            placeholder="Viết chia sẻ, ghi chú hoặc hướng dẫn của bạn tại đây..."
+            placeholder="Viết chia sẻ, ghi chú hoặc bài làm của bạn tại đây..."
           ></textarea>
         </div>
 
@@ -214,12 +234,107 @@
     </div>
   </div>
 
-  <!-- Hộp thoại Cài đặt bảng (chỉ Quản trị viên) -->
+  <!-- Hộp thoại Quản lý các bảng thảo luận (chỉ Quản trị viên) -->
+  <div id="boardsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="boardsModalTitle">
+    <div class="modal-backdrop" data-close-modal="boardsModal"></div>
+    <div class="modal-dialog modal-dialog-lg">
+      <div class="modal-header">
+        <h2 id="boardsModalTitle">Các bảng thảo luận đã lưu</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="boardsModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="boards-top-bar">
+          <p class="boards-helper">Mỗi cuộc thảo luận có đường dẫn và mã QR riêng, dữ liệu lưu tách biệt nhau.</p>
+          <button id="btnOpenCreateBoard" class="btn btn-primary btn-sm" type="button">+ Tạo bảng mới</button>
+        </div>
+
+        <!-- Biểu mẫu tạo bảng mới (ẩn/hiện gọn ngay trong hộp thoại) -->
+        <form id="createBoardForm" class="create-board-box hidden">
+          <div class="form-group">
+            <label for="newBoardTitleInput">Tên bảng / Chủ đề thảo luận <span class="required">*</span></label>
+            <input
+              id="newBoardTitleInput"
+              type="text"
+              maxlength="80"
+              placeholder="Ví dụ: Vật lý 10A1 — Trọng lực và Lực căng"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="newBoardDescInput">Hướng dẫn ngắn cho học sinh</label>
+            <textarea
+              id="newBoardDescInput"
+              rows="2"
+              maxlength="200"
+              placeholder="Ví dụ: Các nhóm chụp ảnh phiếu học tập và đăng lên bảng trước 10h15."
+            ></textarea>
+          </div>
+          <div class="form-group">
+            <label>Màu nền bảng</label>
+            <div id="newBoardBgPicker" class="bg-picker" role="radiogroup">
+              <button type="button" class="bg-swatch selected" data-bg="slate">Xám sáng</button>
+              <button type="button" class="bg-swatch" data-bg="sky">Xanh trời</button>
+              <button type="button" class="bg-swatch" data-bg="mint">Xanh ngọc</button>
+              <button type="button" class="bg-swatch" data-bg="warm">Kem ấm</button>
+              <button type="button" class="bg-swatch" data-bg="lavender">Tím nhẹ</button>
+              <button type="button" class="bg-swatch" data-bg="dark">Chế độ tối</button>
+            </div>
+          </div>
+          <div class="create-board-actions">
+            <button id="btnCancelCreateBoard" class="btn btn-ghost btn-sm" type="button">Đóng</button>
+            <button id="btnCreateBoardSubmit" class="btn btn-primary btn-sm" type="submit">
+              <span class="btn-spinner hidden" aria-hidden="true"></span>
+              <span>Tạo và mở bảng</span>
+            </button>
+          </div>
+        </form>
+
+        <!-- Danh sách các bảng -->
+        <div id="boardsList" class="boards-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Chia sẻ & Mã QR cho học sinh -->
+  <div id="shareModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="modal-backdrop" data-close-modal="shareModal"></div>
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <h2 id="shareModalTitle">Chia sẻ cho học sinh</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="shareModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body share-modal-body">
+        <p id="shareBoardName" class="share-board-name"></p>
+        <div class="qr-frame">
+          <img id="shareQrImg" src="" alt="Mã QR tham gia bảng thảo luận" width="260" height="260" />
+        </div>
+        <p class="share-hint">Học sinh quét mã QR bằng camera điện thoại hoặc mở đường dẫn dưới đây rồi đăng nhập Google để nộp bài.</p>
+        <div class="share-link-row">
+          <input id="shareLinkInput" type="text" readonly aria-label="Đường dẫn bảng thảo luận" />
+          <button id="btnCopyShareLink" class="btn btn-primary btn-sm" type="button">Sao chép</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Cài đặt bảng hiện tại (chỉ Quản trị viên) -->
   <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-backdrop" data-close-modal="settingsModal"></div>
     <div class="modal-dialog modal-dialog-sm">
       <div class="modal-header">
-        <h2 id="settingsModalTitle">Cài đặt bảng</h2>
+        <h2 id="settingsModalTitle">Cài đặt bảng hiện tại</h2>
         <button class="btn btn-icon" type="button" data-close-modal="settingsModal" aria-label="Đóng">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <line x1="18" y1="6" x2="6" y2="18"></line>
