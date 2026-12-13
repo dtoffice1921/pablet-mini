@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=11" />
+  <link rel="stylesheet" href="./css/style.css?v=13" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -125,6 +125,7 @@
       <div class="toolbar-meta">
         <span id="dragHint" class="drag-hint hidden">Kéo biểu tượng ⋮⋮ trên thẻ để sắp xếp</span>
         <button id="btnAddSection" class="btn btn-ghost btn-sm hidden" type="button" title="Thêm cột / nhóm mới giống Padlet">+ Thêm cột</button>
+        <button id="btnPrintBoard" class="btn btn-ghost btn-sm hidden" type="button" title="In hoặc xuất toàn bộ bảng ra file PDF">🖨️ In / PDF</button>
         <span id="postCount" class="post-count">0 bài đăng</span>
         <button id="btnNewPostTop" class="btn btn-primary hidden" type="button">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -239,6 +240,16 @@
         </div>
 
         <div class="form-group">
+          <label for="postLinkInput">Liên kết / Video YouTube / Mô phỏng (tùy chọn)</label>
+          <input
+            id="postLinkInput"
+            type="url"
+            maxlength="500"
+            placeholder="https://www.youtube.com/watch?v=... hoặc link web"
+          />
+        </div>
+
+        <div class="form-group">
           <label for="postFileInput">Đính kèm ảnh hoặc tài liệu (tối đa 50MB)</label>
           <label class="file-dropzone" for="postFileInput">
             <input
@@ -315,7 +326,10 @@
         <div class="stats-section">
           <div class="stats-section-head">
             <h3 class="stats-section-title">Mức độ tham gia theo thành viên</h3>
-            <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button">⬇ Xuất bảng CSV</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btnPrintFromStats" class="btn btn-ghost btn-sm" type="button">🖨️ In / Xuất PDF</button>
+              <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button">⬇ Xuất bảng CSV</button>
+            </div>
           </div>
           <div class="stats-table-wrap">
             <table class="stats-table">
@@ -326,6 +340,7 @@
                   <th>Tim nhận</th>
                   <th>Bình luận</th>
                   <th>Trả lời câu hỏi</th>
+                  <th>Điểm TB</th>
                 </tr>
               </thead>
               <tbody id="statsMembersBody"></tbody>
@@ -494,6 +509,26 @@
         </div>
 
         <div class="form-group">
+          <label>Kiểm soát lớp học</label>
+          <div class="settings-toggle-list">
+            <label class="settings-toggle-item">
+              <input id="boardFrozenInput" type="checkbox" />
+              <span>
+                <strong>❄️ Khóa bảng (Đóng băng)</strong>
+                <small>Học sinh chỉ có thể xem và tải tài liệu, không thể thêm, sửa, xóa hay bình chọn.</small>
+              </span>
+            </label>
+            <label class="settings-toggle-item">
+              <input id="boardApprovalInput" type="checkbox" />
+              <span>
+                <strong>⏳ Duyệt bài trước khi hiển thị</strong>
+                <small>Bài học sinh nộp sẽ ở trạng thái Chờ duyệt cho đến khi Giáo viên bấm Duyệt.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
           <label>Màu nền bảng</label>
           <div id="boardBgPicker" class="bg-picker" role="radiogroup" aria-label="Chọn màu nền bảng">
             <button type="button" class="bg-swatch selected" data-bg="slate" title="Xám xanh hiện đại">Xám sáng</button>
@@ -604,6 +639,44 @@
     </div>
   </div>
 
+
+  <!-- Hộp thoại Chấm điểm bài đăng (Quản trị viên) -->
+  <div id="gradeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gradeModalTitle">
+    <div class="modal-backdrop" data-close-modal="gradeModal"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h2 id="gradeModalTitle">Chấm điểm bài đăng</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="gradeModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="gradeForm" class="modal-body">
+        <input type="hidden" id="gradePostIdInput" />
+        <div class="form-group">
+          <label for="gradeScoreInput">Điểm số (thang 0 – 10)</label>
+          <input id="gradeScoreInput" type="number" min="0" max="10" step="0.25" placeholder="Ví dụ: 9.5" />
+        </div>
+        <div class="form-group">
+          <label for="gradeNoteInput">Nhận xét của Giáo viên (tùy chọn)</label>
+          <textarea id="gradeNoteInput" rows="2" maxlength="200" placeholder="Ví dụ: Trình bày rõ ràng, đúng trọng tâm."></textarea>
+        </div>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button id="btnClearGrade" class="btn btn-danger-ghost btn-sm" type="button">Xóa điểm</button>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-ghost" type="button" data-close-modal="gradeModal">Hủy</button>
+            <button id="btnSubmitGrade" class="btn btn-primary" type="submit">
+              <span class="btn-spinner hidden" aria-hidden="true"></span>
+              <span>Lưu điểm</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Hộp thoại xem ảnh phóng to (Lightbox) -->
   <div id="lightboxModal" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Xem ảnh phóng to">
     <div class="lightbox-backdrop" data-close-modal="lightboxModal"></div>
@@ -627,6 +700,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=11"></script>
+  <script type="module" src="./js/app.js?v=13"></script>
 </body>
 </html>

@@ -18,21 +18,23 @@ import {
   saveBoardSections,
   createPost,
   updatePost,
+  approvePost,
+  gradePost,
   updatePostPoll,
   deletePost,
   togglePostLike,
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=11";
+} from "./firebase.js?v=13";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=11";
+} from "./drive.js?v=13";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=11";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=13";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -92,6 +94,7 @@ const el = {
   searchInput: document.getElementById("searchInput"),
   dragHint: document.getElementById("dragHint"),
   btnAddSection: document.getElementById("btnAddSection"),
+  btnPrintBoard: document.getElementById("btnPrintBoard"),
   postCount: document.getElementById("postCount"),
   btnNewPostTop: document.getElementById("btnNewPostTop"),
   fabAddPost: document.getElementById("fabAddPost"),
@@ -111,6 +114,7 @@ const el = {
   postTitleInput: document.getElementById("postTitleInput"),
   postContentLabel: document.getElementById("postContentLabel"),
   postContentInput: document.getElementById("postContentInput"),
+  postLinkInput: document.getElementById("postLinkInput"),
   pollBuilderBox: document.getElementById("pollBuilderBox"),
   pollOptionsContainer: document.getElementById("pollOptionsContainer"),
   btnAddPollOption: document.getElementById("btnAddPollOption"),
@@ -133,6 +137,7 @@ const el = {
   statsPollsSection: document.getElementById("statsPollsSection"),
   statsPollsList: document.getElementById("statsPollsList"),
   statsMembersBody: document.getElementById("statsMembersBody"),
+  btnPrintFromStats: document.getElementById("btnPrintFromStats"),
   btnExportCsv: document.getElementById("btnExportCsv"),
   // Modal Quản lý nhiều bảng
   boardsModal: document.getElementById("boardsModal"),
@@ -156,7 +161,17 @@ const el = {
   boardTitleInput: document.getElementById("boardTitleInput"),
   boardDescInput: document.getElementById("boardDescInput"),
   boardBgPicker: document.getElementById("boardBgPicker"),
+  boardFrozenInput: document.getElementById("boardFrozenInput"),
+  boardApprovalInput: document.getElementById("boardApprovalInput"),
   btnSaveSettings: document.getElementById("btnSaveSettings"),
+  // Modal Chấm điểm
+  gradeModal: document.getElementById("gradeModal"),
+  gradeForm: document.getElementById("gradeForm"),
+  gradePostIdInput: document.getElementById("gradePostIdInput"),
+  gradeScoreInput: document.getElementById("gradeScoreInput"),
+  gradeNoteInput: document.getElementById("gradeNoteInput"),
+  btnClearGrade: document.getElementById("btnClearGrade"),
+  btnSubmitGrade: document.getElementById("btnSubmitGrade"),
   // Modal Thêm / Sửa Cột
   sectionModal: document.getElementById("sectionModal"),
   sectionModalTitle: document.getElementById("sectionModalTitle"),
@@ -337,7 +352,14 @@ function bindEvents() {
   });
   el.btnManageBoards.addEventListener("click", openBoardsModal);
   el.btnStats.addEventListener("click", openStatsModal);
+  el.btnPrintBoard.addEventListener("click", () => window.print());
+  el.btnPrintFromStats.addEventListener("click", () => {
+    closeModal("statsModal");
+    setTimeout(() => window.print(), 150);
+  });
   el.btnExportCsv.addEventListener("click", exportStatsCsv);
+  el.gradeForm.addEventListener("submit", handleGradeSubmit);
+  el.btnClearGrade.addEventListener("click", handleClearGrade);
   el.btnShareBoard.addEventListener("click", () => openShareModal(state.currentBoardId, state.boardSettings.title));
 
   el.searchInput.addEventListener("input", (e) => {
@@ -557,9 +579,39 @@ function handleDragEnd() {
 /* ==========================================================================
    Cập nhật giao diện xác thực, cài đặt bảng & chế độ riêng tư
    ========================================================================== */
+function isBoardLockedForCurrentUser() {
+  return Boolean(state.boardSettings.isFrozen && !state.isAdmin);
+}
+
+function extractYouTubeId(url) {
+  if (!url) return "";
+  try {
+    const u = new URL(url.trim());
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "youtu.be") {
+      return u.pathname.slice(1).split("/")[0] || "";
+    }
+    if (host === "youtube.com" || host === "m.youtube.com") {
+      if (u.pathname === "/watch") return u.searchParams.get("v") || "";
+      if (u.pathname.startsWith("/shorts/")) return u.pathname.split("/")[2] || "";
+      if (u.pathname.startsWith("/embed/")) return u.pathname.split("/")[2] || "";
+    }
+  } catch (_) {}
+  return "";
+}
+
+function getSafeUrlDomain(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch (_) {
+    return url;
+  }
+}
+
 function updateAuthUI() {
   const loggedIn = Boolean(state.user);
-  const canPost = loggedIn && state.boardExists;
+  const locked = isBoardLockedForCurrentUser();
+  const canPost = loggedIn && state.boardExists && !locked;
 
   el.btnGuestLogin.classList.toggle("hidden", loggedIn);
   el.btnLogin.classList.toggle("hidden", loggedIn);
@@ -572,7 +624,8 @@ function updateAuthUI() {
   el.btnStats.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.btnBoardSettings.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.dragHint.classList.toggle("hidden", !(state.isAdmin && state.posts.length > 1));
-  el.btnAddSection.classList.toggle("hidden", !state.boardExists);
+  el.btnAddSection.classList.toggle("hidden", !state.boardExists || locked);
+  el.btnPrintBoard.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
 
   if (loggedIn) {
     const savedGuestName = state.user.isAnonymous ? (localStorage.getItem("dt_padlet_guest_name") || "Học sinh") : "";
@@ -587,16 +640,33 @@ function updateAuthUI() {
 }
 
 function updatePrivacyBanner() {
+  if (!el.privacyBanner) return;
   const isPrivate = state.boardSettings.visibilityMode === "private";
-  el.privacyBanner.classList.toggle("hidden", !isPrivate);
-  if (!isPrivate) return;
+  const isFrozen = Boolean(state.boardSettings.isFrozen);
+  const needsApproval = Boolean(state.boardSettings.requireApproval);
 
-  if (state.isAdmin) {
-    el.privacyBannerText.textContent =
-      "🔒 Chế độ nộp bài riêng tư đang bật: Học sinh chỉ thấy bài do Thầy tạo và bài của chính mình (Thầy vẫn xem được đủ tất cả).";
-  } else {
-    el.privacyBannerText.textContent =
-      "🔒 Chế độ nộp bài riêng tư: Bạn đang xem các bài do Giáo viên tạo sẵn và bài đăng của chính bạn.";
+  const msgs = [];
+  if (isFrozen) {
+    msgs.push(
+      state.isAdmin
+        ? "❄️ Bảng đang đóng băng (Học sinh chỉ xem được, không thể chỉnh sửa)."
+        : "❄️ Bảng đã được Giáo viên khóa: Bạn chỉ có thể xem và tải tài liệu."
+    );
+  }
+  if (isPrivate) {
+    msgs.push(
+      state.isAdmin
+        ? "🔒 Chế độ riêng tư đang bật: Học sinh chỉ thấy bài của Thầy và của chính mình."
+        : "🔒 Chế độ riêng tư: Bạn đang xem bài của Giáo viên và bài của chính bạn."
+    );
+  }
+  if (needsApproval && state.isAdmin) {
+    msgs.push("⏳ Chế độ duyệt bài đang bật.");
+  }
+
+  el.privacyBanner.classList.toggle("hidden", msgs.length === 0);
+  if (msgs.length > 0) {
+    el.privacyBannerText.textContent = msgs.join("  •  ");
   }
 }
 
@@ -606,6 +676,8 @@ function applyBoardSettings(settings) {
   el.boardDescription.textContent = state.boardSettings.description;
   document.title = `${state.boardSettings.title} — DT Padlet`;
   document.body.dataset.boardBg = state.boardSettings.background || "slate";
+  updateAuthUI();
+  updatePrivacyBanner();
 }
 
 function openGuestModal(afterLoginAction = null) {
@@ -716,6 +788,7 @@ function renderBoardsList() {
           </div>
           <div class="board-item-actions">
             ${!isActive ? `<button class="btn btn-primary btn-sm" type="button" data-board-action="open" data-board-id="${escapeAttr(board.id)}">Mở</button>` : ""}
+            <button class="btn btn-ghost btn-sm" type="button" data-board-action="duplicate" data-board-id="${escapeAttr(board.id)}" data-board-title="${escapeAttr(board.title || "")}" title="Tạo bản sao bảng này sang lớp khác">Nhân bản</button>
             <button class="btn btn-ghost btn-sm" type="button" data-board-action="share" data-board-id="${escapeAttr(board.id)}" data-board-title="${escapeAttr(board.title || "")}">QR</button>
             ${!board.isDefault ? `<button class="btn btn-danger-ghost btn-sm" type="button" data-board-action="delete" data-board-id="${escapeAttr(board.id)}" data-board-title="${escapeAttr(board.title || "")}">Xóa</button>` : ""}
           </div>
@@ -779,6 +852,37 @@ async function handleBoardsListClick(e) {
 
   if (action === "open") {
     switchBoard(boardId);
+    return;
+  }
+
+  if (action === "duplicate") {
+    const newTitle = window.prompt(
+      "Nhập tên cho bảng nhân bản mới (sẽ giữ nguyên các cột và cài đặt):",
+      `Bản sao - ${boardTitle || "Bảng thảo luận"}`
+    );
+    if (!newTitle || !newTitle.trim()) return;
+    try {
+      const sourceBoard =
+        boardId === DEFAULT_BOARD_ID
+          ? state.boardSettings
+          : state.boardsList.find((b) => b.id === boardId) || state.boardSettings;
+      const newId = await createBoard(
+        {
+          title: newTitle.trim(),
+          description: sourceBoard.description || "",
+          background: sourceBoard.background || "slate",
+          visibilityMode: sourceBoard.visibilityMode || "all",
+          sections: Array.isArray(sourceBoard.sections) ? sourceBoard.sections : [],
+          requireApproval: Boolean(sourceBoard.requireApproval),
+          isFrozen: false
+        },
+        state.user
+      );
+      showToast(`Đã nhân bản thành bảng "${newTitle.trim()}"!`, "success");
+      switchBoard(newId);
+    } catch (err) {
+      showToast("Không thể nhân bản bảng: " + getFriendlyError(err), "error");
+    }
     return;
   }
 
@@ -962,11 +1066,12 @@ function openStatsModal() {
             <td>${m.likesReceived}</td>
             <td>${m.comments}</td>
             <td>${m.votes}</td>
+            <td>${m.gradeCount > 0 ? (m.gradeSum / m.gradeCount).toFixed(1) : "—"}</td>
           </tr>
         `
         )
         .join("")
-    : `<tr><td colspan="5" style="text-align:center;color:#64748b;">Chưa có dữ liệu tham gia trên bảng này.</td></tr>`;
+    : `<tr><td colspan="6" style="text-align:center;color:#64748b;">Chưa có dữ liệu tham gia trên bảng này.</td></tr>`;
 
   openModal("statsModal");
 }
@@ -974,11 +1079,12 @@ function openStatsModal() {
 function exportStatsCsv() {
   const stats = computeBoardStats();
   const lines = [
-    ["Ho ten / Nhom", "So bai dang", "Luot tim nhan", "So binh luan", "Cau hoi da tra loi"].join(",")
+    ["Ho ten / Nhom", "So bai dang", "Luot tim nhan", "So binh luan", "Cau hoi da tra loi", "Diem trung binh"].join(",")
   ];
   for (const m of stats.members) {
     const safeName = `"${String(m.name).replace(/"/g, '""')}"`;
-    lines.push([safeName, m.posts, m.likesReceived, m.comments, m.votes].join(","));
+    const avg = m.gradeCount > 0 ? (m.gradeSum / m.gradeCount).toFixed(2) : "";
+    lines.push([safeName, m.posts, m.likesReceived, m.comments, m.votes, avg].join(","));
   }
 
   const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
@@ -1023,9 +1129,13 @@ function syncCommentListeners(posts) {
 
 function isPostVisibleToCurrentUser(post) {
   if (state.isAdmin) return true;
+  const isAuthor = Boolean(state.user && post.authorUid === state.user.uid);
+  if (state.boardSettings.requireApproval && post.approvalStatus === "pending" && !isAuthor) {
+    return false;
+  }
   if (state.boardSettings.visibilityMode !== "private") return true;
 
-  if (state.user && post.authorUid === state.user.uid) return true;
+  if (isAuthor) return true;
   if (post.authorIsAdmin === true) return true;
   if (isAdminEmail(post.authorEmail)) return true;
   if (state.boardSettings.ownerUid && post.authorUid === state.boardSettings.ownerUid) return true;
@@ -1068,7 +1178,7 @@ function renderPosts() {
     const colsHTML = sections
       .map((sec, idx) => {
         const colPosts = postsBySection.get(sec.id) || [];
-        const canAdd = Boolean(state.boardExists);
+        const canAdd = Boolean(state.boardExists && !isBoardLockedForCurrentUser());
         const adminColBtns = state.isAdmin
           ? `
             <div class="shelf-col-actions">
@@ -1102,7 +1212,7 @@ function renderPosts() {
       })
       .join("");
 
-    const addColCard = state.boardExists
+    const addColCard = (state.boardExists && !isBoardLockedForCurrentUser())
       ? `<button class="shelf-add-column-card" type="button" data-col-action="add">+ Thêm cột mới</button>`
       : "";
 
@@ -1218,8 +1328,9 @@ function renderPostCardHTML(post) {
   const likedBy = Array.isArray(post.likedBy) ? post.likedBy : [];
   const isLiked = Boolean(state.user && likedBy.includes(state.user.uid));
   const isAuthor = Boolean(state.user && post.authorUid === state.user.uid);
-  const canEdit = !state.isDemoMode && isAuthor;
-  const canDelete = !state.isDemoMode && (isAuthor || state.isAdmin);
+  const locked = isBoardLockedForCurrentUser();
+  const canEdit = !state.isDemoMode && isAuthor && !locked;
+  const canDelete = !state.isDemoMode && !locked && (isAuthor || state.isAdmin);
   const draggable = canDragReorder();
   const comments = state.commentsByPost.get(post.id) || [];
   const avatarSrc = post.authorPhoto || buildFallbackAvatar(post.authorName || "?");
@@ -1233,14 +1344,65 @@ function renderPostCardHTML(post) {
       </div>
     `;
   } else if (post.fileType === "document" && post.fileUrl) {
-    const isPdf = (post.fileName || "").toLowerCase().endsWith(".pdf");
+    const lowerName = (post.fileName || "").toLowerCase();
+    let badgeText = "DOCX";
+    let badgeClass = "";
+    if (lowerName.endsWith(".pdf")) {
+      badgeText = "PDF";
+      badgeClass = "pdf";
+    } else if (lowerName.endsWith(".pptx")) {
+      badgeText = "PPTX";
+      badgeClass = "pptx";
+    } else if (lowerName.endsWith(".xlsx")) {
+      badgeText = "XLSX";
+      badgeClass = "xlsx";
+    }
     attachmentHTML = `
       <a class="post-doc-link" href="${escapeAttr(post.fileUrl)}" target="_blank" rel="noopener noreferrer" title="Mở tài liệu trên Google Drive">
-        <span class="post-doc-badge ${isPdf ? "pdf" : ""}">${isPdf ? "PDF" : "DOCX"}</span>
+        <span class="post-doc-badge ${badgeClass}">${badgeText}</span>
         <span class="post-doc-name">${escapeHtml(post.fileName || "Tài liệu đính kèm")}</span>
       </a>
     `;
   }
+
+  let linkEmbedHTML = "";
+  if (post.linkUrl) {
+    const ytId = extractYouTubeId(post.linkUrl);
+    if (ytId) {
+      linkEmbedHTML = `
+        <div class="post-youtube-wrap">
+          <iframe src="https://www.youtube.com/embed/${escapeAttr(ytId)}" title="Video YouTube" allowfullscreen loading="lazy"></iframe>
+        </div>
+      `;
+    } else {
+      linkEmbedHTML = `
+        <a class="post-link-card" href="${escapeAttr(post.linkUrl)}" target="_blank" rel="noopener noreferrer">
+          <span>🔗</span>
+          <span style="min-width:0;flex:1;">
+            <span style="display:block;">Mở liên kết tham khảo ↗</span>
+            <span class="post-link-domain">${escapeHtml(getSafeUrlDomain(post.linkUrl))}</span>
+          </span>
+        </a>
+      `;
+    }
+  }
+
+  const isPending = Boolean(state.boardSettings.requireApproval && post.approvalStatus === "pending");
+  const hasGrade = typeof post.grade === "number" && !Number.isNaN(post.grade);
+  const statusBadges = [];
+  if (isPending) {
+    statusBadges.push(`<span class="post-pending-badge">⏳ Chờ duyệt</span>`);
+    if (state.isAdmin) {
+      statusBadges.push(`<button class="btn-approve-post" type="button" data-action="approve-post" data-id="${escapeAttr(post.id)}">✓ Duyệt bài</button>`);
+    }
+  }
+  if (hasGrade) {
+    statusBadges.push(`<span class="post-grade-badge">⭐ Điểm: ${post.grade}/10</span>`);
+  }
+  if (hasGrade && post.gradeNote) {
+    statusBadges.push(`<div class="post-grade-note">💬 ${escapeHtml(post.gradeNote)}</div>`);
+  }
+  const statusRowHTML = statusBadges.length > 0 ? `<div class="post-status-row">${statusBadges.join("")}</div>` : "";
 
   let pollHTML = "";
   if (post.postType === "poll" && post.poll && Array.isArray(post.poll.options)) {
@@ -1290,9 +1452,12 @@ function renderPostCardHTML(post) {
     `;
   }
 
-  const actionsHTML = (canEdit || canDelete)
+  const canGrade = !state.isDemoMode && state.isAdmin;
+  const actionsHTML = (canEdit || canDelete || canGrade)
     ? `
       <div class="post-card-actions">
+        ${canGrade ? `
+          <button class="post-action-btn" type="button" data-action="grade" data-id="${escapeAttr(post.id)}" title="Chấm điểm bài đăng" aria-label="Chấm điểm">⭐</button>` : ""}
         ${canEdit ? `
           <button class="post-action-btn" type="button" data-action="edit" data-id="${escapeAttr(post.id)}" title="Sửa bài đăng" aria-label="Sửa bài đăng">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1313,14 +1478,14 @@ function renderPostCardHTML(post) {
     `
     : "";
 
-  const commentFormHTML = state.user && !state.isDemoMode
+  const commentFormHTML = state.user && !state.isDemoMode && !locked
     ? `
       <form class="comment-form" data-post-id="${escapeAttr(post.id)}">
         <input class="comment-input" type="text" name="commentText" maxlength="500" placeholder="Viết bình luận..." required autocomplete="off" />
         <button class="comment-submit" type="submit">Gửi</button>
       </form>
     `
-    : `<p class="comment-login-hint">Bấm "Học sinh vào nhanh" (ở góc trên) để thả tim, trả lời và bình luận.</p>`;
+    : locked ? `<p class="comment-login-hint">❄️ Bảng đang khóa — chỉ xem.</p>` : `<p class="comment-login-hint">Bấm "Học sinh vào nhanh" (ở góc trên) để thả tim, trả lời và bình luận.</p>`;
 
   return `
     <article
@@ -1345,7 +1510,9 @@ function renderPostCardHTML(post) {
         <h3 class="post-title">${post.postType === "poll" ? "📊 " : ""}${escapeHtml(post.title || "")}</h3>
         ${post.content ? `<p class="post-content">${escapeHtml(post.content)}</p>` : ""}
         ${attachmentHTML}
+        ${linkEmbedHTML}
         ${pollHTML}
+        ${statusRowHTML}
       </div>
 
       <div class="post-card-footer">
@@ -1438,7 +1605,29 @@ async function handleGridClick(e) {
   const action = actionBtn.dataset.action;
   const postId = actionBtn.dataset.id || actionBtn.dataset.postId;
 
+  if (action === "approve-post") {
+    if (!state.isAdmin) return;
+    try {
+      await approvePost(state.currentBoardId, postId);
+      showToast("Đã duyệt bài đăng!", "success");
+    } catch (err) {
+      showToast("Không thể duyệt bài: " + getFriendlyError(err), "error");
+    }
+    return;
+  }
+
+  if (action === "grade") {
+    if (!state.isAdmin) return;
+    const post = state.posts.find((p) => p.id === postId);
+    if (post) openGradeModal(post);
+    return;
+  }
+
   if (action === "vote-poll") {
+    if (isBoardLockedForCurrentUser()) {
+      showToast("Bảng đã được khóa, không thể bình chọn.", "warning");
+      return;
+    }
     if (!state.user) {
       openGuestModal(null);
       return;
@@ -1477,6 +1666,10 @@ async function handleGridClick(e) {
   }
 
   if (action === "like") {
+    if (isBoardLockedForCurrentUser()) {
+      showToast("Bảng đã được khóa.", "warning");
+      return;
+    }
     if (!state.user) {
       openGuestModal(null);
       return;
@@ -1620,6 +1813,7 @@ function openPostModal(post, presetSectionId = "") {
 
   if (post) {
     el.postModalTitle.textContent = "Chỉnh sửa bài đăng";
+    el.postLinkInput.value = post.linkUrl || "";
     el.btnSubmitPostText.textContent = "Lưu thay đổi";
     el.postIdInput.value = post.id;
     el.postTitleInput.value = post.title || "";
@@ -1791,6 +1985,8 @@ async function handlePostFormSubmit(e) {
       fileUrl: attachment.fileUrl,
       fileName: attachment.fileName,
       fileType: attachment.fileType,
+      linkUrl,
+      approvalStatus: (!editingId && state.boardSettings.requireApproval && !state.isAdmin) ? "pending" : "approved",
       postType: state.postType,
       poll: pollPayload
     };
@@ -1821,12 +2017,64 @@ function setPostSubmitting(loading, labelText) {
 /* ==========================================================================
    Hộp thoại Cài đặt bảng hiện tại (Quản trị viên)
    ========================================================================== */
+function openGradeModal(post) {
+  el.gradePostIdInput.value = post.id;
+  el.gradeScoreInput.value = typeof post.grade === "number" ? String(post.grade) : "";
+  el.gradeNoteInput.value = post.gradeNote || "";
+  openModal("gradeModal");
+  setTimeout(() => el.gradeScoreInput.focus(), 50);
+}
+
+async function handleGradeSubmit(e) {
+  e.preventDefault();
+  if (!state.isAdmin) return;
+  const postId = el.gradePostIdInput.value;
+  const rawScore = el.gradeScoreInput.value.trim();
+  const note = el.gradeNoteInput.value.trim();
+
+  if (rawScore !== "") {
+    const num = Number(rawScore);
+    if (Number.isNaN(num) || num < 0 || num > 10) {
+      showToast("Điểm số phải từ 0 đến 10.", "warning");
+      return;
+    }
+  }
+
+  try {
+    setButtonLoading(el.btnSubmitGrade, true);
+    await gradePost(state.currentBoardId, postId, rawScore === "" ? null : Number(rawScore), note);
+    closeModal("gradeModal");
+    showToast("Đã lưu điểm!", "success");
+  } catch (err) {
+    showToast("Không thể lưu điểm: " + getFriendlyError(err), "error");
+  } finally {
+    setButtonLoading(el.btnSubmitGrade, false);
+  }
+}
+
+async function handleClearGrade() {
+  if (!state.isAdmin) return;
+  const postId = el.gradePostIdInput.value;
+  try {
+    setButtonLoading(el.btnSubmitGrade, true);
+    await gradePost(state.currentBoardId, postId, null, "");
+    closeModal("gradeModal");
+    showToast("Đã xóa điểm bài đăng.", "info");
+  } catch (err) {
+    showToast("Không thể xóa điểm: " + getFriendlyError(err), "error");
+  } finally {
+    setButtonLoading(el.btnSubmitGrade, false);
+  }
+}
+
 function openSettingsModal() {
   if (!state.isAdmin) return;
   el.boardTitleInput.value = state.boardSettings.title || "";
   el.boardDescInput.value = state.boardSettings.description || "";
   selectBoardBg(state.boardSettings.background || "slate");
 
+  el.boardFrozenInput.checked = Boolean(state.boardSettings.isFrozen);
+  el.boardApprovalInput.checked = Boolean(state.boardSettings.requireApproval);
   const mode = state.boardSettings.visibilityMode === "private" ? "private" : "all";
   const radio = el.settingsForm.querySelector(`input[name="boardVisibility"][value="${mode}"]`);
   if (radio) radio.checked = true;
@@ -1865,7 +2113,9 @@ async function handleSettingsFormSubmit(e) {
         title,
         description,
         background: state.selectedBoardBg,
-        visibilityMode
+        visibilityMode,
+        isFrozen: el.boardFrozenInput.checked,
+        requireApproval: el.boardApprovalInput.checked
       },
       state.user
     );
