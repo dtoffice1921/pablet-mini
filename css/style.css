@@ -1866,15 +1866,44 @@ body[data-board-bg="dark"] .board-state {
 
 .shelf-col-header {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px 14px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(8px);
   border: 1px solid var(--color-border);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  text-align: center;
+}
+
+.shelf-col-title-wrap {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  min-width: 0;
+}
+
+.shelf-col-header.has-color {
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.shelf-col-header.has-color .shelf-col-count {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.shelf-col-header.has-color .post-action-btn {
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.shelf-col-header.has-color .post-action-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
 }
 
 body[data-board-bg="dark"] .shelf-col-header {

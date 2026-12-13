@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=9" />
+  <link rel="stylesheet" href="./css/style.css?v=11" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -517,6 +517,56 @@
   </div>
 
 
+
+  <!-- Hộp thoại Thêm / Chỉnh sửa Cột -->
+  <div id="sectionModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sectionModalTitle">
+    <div class="modal-backdrop" data-close-modal="sectionModal"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h2 id="sectionModalTitle">Thêm cột mới</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="sectionModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="sectionForm" class="modal-body">
+        <input type="hidden" id="sectionIdInput" />
+        <div class="form-group">
+          <label for="sectionTitleInput">Tên cột / nhóm <span class="required">*</span></label>
+          <input
+            id="sectionTitleInput"
+            type="text"
+            maxlength="60"
+            required
+            placeholder="Ví dụ: Tài liệu, Nhóm 1, Nhóm 2..."
+          />
+        </div>
+        <div class="form-group">
+          <label>Màu nền tiêu đề cột</label>
+          <div id="sectionColorPicker" class="color-picker" role="radiogroup" aria-label="Chọn màu tiêu đề cột">
+            <button type="button" class="color-swatch selected" data-color="" style="--swatch:#ffffff" title="Mặc định (Trắng)" aria-label="Mặc định"></button>
+            <button type="button" class="color-swatch" data-color="#2563eb" style="--swatch:#2563eb" title="Xanh dương" aria-label="Xanh dương"></button>
+            <button type="button" class="color-swatch" data-color="#0d9488" style="--swatch:#0d9488" title="Xanh ngọc" aria-label="Xanh ngọc"></button>
+            <button type="button" class="color-swatch" data-color="#16a34a" style="--swatch:#16a34a" title="Xanh lá" aria-label="Xanh lá"></button>
+            <button type="button" class="color-swatch" data-color="#d97706" style="--swatch:#d97706" title="Vàng cam" aria-label="Vàng cam"></button>
+            <button type="button" class="color-swatch" data-color="#db2777" style="--swatch:#db2777" title="Hồng" aria-label="Hồng"></button>
+            <button type="button" class="color-swatch" data-color="#7c3aed" style="--swatch:#7c3aed" title="Tím" aria-label="Tím"></button>
+            <button type="button" class="color-swatch" data-color="#1e293b" style="--swatch:#1e293b" title="Xám đậm" aria-label="Xám đậm"></button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" type="button" data-close-modal="sectionModal">Hủy</button>
+          <button id="btnSubmitSection" class="btn btn-primary" type="submit">
+            <span class="btn-spinner hidden" aria-hidden="true"></span>
+            <span>Lưu cột</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Hộp thoại Học sinh vào nhanh (không cần đăng nhập Google) -->
   <div id="guestModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="guestModalTitle">
     <div class="modal-backdrop" data-close-modal="guestModal"></div>
@@ -577,6 +627,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=9"></script>
+  <script type="module" src="./js/app.js?v=11"></script>
 </body>
 </html>

@@ -24,15 +24,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=9";
+} from "./firebase.js?v=11";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=9";
+} from "./drive.js?v=11";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=9";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=11";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -53,6 +53,7 @@ const state = {
   boardsListUnsub: null,
   searchQuery: "",
   selectedCardColor: "#ffffff",
+  selectedSectionColor: "",
   selectedBoardBg: "slate",
   selectedNewBoardBg: "slate",
   postType: "normal",
@@ -156,6 +157,14 @@ const el = {
   boardDescInput: document.getElementById("boardDescInput"),
   boardBgPicker: document.getElementById("boardBgPicker"),
   btnSaveSettings: document.getElementById("btnSaveSettings"),
+  // Modal Thêm / Sửa Cột
+  sectionModal: document.getElementById("sectionModal"),
+  sectionModalTitle: document.getElementById("sectionModalTitle"),
+  sectionForm: document.getElementById("sectionForm"),
+  sectionIdInput: document.getElementById("sectionIdInput"),
+  sectionTitleInput: document.getElementById("sectionTitleInput"),
+  sectionColorPicker: document.getElementById("sectionColorPicker"),
+  btnSubmitSection: document.getElementById("btnSubmitSection"),
   // Modal học sinh vào nhanh
   guestModal: document.getElementById("guestModal"),
   guestForm: document.getElementById("guestForm"),
@@ -319,7 +328,13 @@ function bindEvents() {
   el.fabAddPost.addEventListener("click", () => openPostModal(null));
 
   el.btnBoardSettings.addEventListener("click", openSettingsModal);
-  el.btnAddSection.addEventListener("click", handleAddSectionPrompt);
+  el.btnAddSection.addEventListener("click", () => openSectionModal(null));
+  el.sectionForm.addEventListener("submit", handleSectionSubmit);
+  el.sectionColorPicker.addEventListener("click", (e) => {
+    const swatch = e.target.closest(".color-swatch");
+    if (!swatch) return;
+    selectSectionColor(swatch.dataset.color || "");
+  });
   el.btnManageBoards.addEventListener("click", openBoardsModal);
   el.btnStats.addEventListener("click", openStatsModal);
   el.btnExportCsv.addEventListener("click", exportStatsCsv);
@@ -557,7 +572,7 @@ function updateAuthUI() {
   el.btnStats.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.btnBoardSettings.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.dragHint.classList.toggle("hidden", !(state.isAdmin && state.posts.length > 1));
-  el.btnAddSection.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
+  el.btnAddSection.classList.toggle("hidden", !state.boardExists);
 
   if (loggedIn) {
     const savedGuestName = state.user.isAnonymous ? (localStorage.getItem("dt_padlet_guest_name") || "Học sinh") : "";
@@ -599,6 +614,15 @@ function openGuestModal(afterLoginAction = null) {
   el.guestNameInput.value = savedName;
   openModal("guestModal");
   setTimeout(() => el.guestNameInput.focus(), 50);
+}
+
+function setButtonLoading(btn, loading) {
+  if (!btn) return;
+  btn.disabled = Boolean(loading);
+  const spinner = btn.querySelector(".btn-spinner");
+  if (spinner) {
+    spinner.classList.toggle("hidden", !loading);
+  }
 }
 
 async function handleGuestSubmit(e) {
@@ -1056,10 +1080,14 @@ function renderPosts() {
           `
           : "";
 
+        const secColor = sec.color || "";
+        const headerClass = secColor ? "shelf-col-header has-color" : "shelf-col-header";
+        const headerStyle = secColor ? `style="background:${escapeAttr(secColor)};"` : "";
+
         return `
           <section class="shelf-column" data-section-id="${escapeAttr(sec.id)}">
-            <div class="shelf-col-header">
-              <div style="min-width:0;display:flex;align-items:baseline;">
+            <div class="${headerClass}" ${headerStyle}>
+              <div class="shelf-col-title-wrap">
                 <h2 class="shelf-col-title">${escapeHtml(sec.title)}</h2>
                 <span class="shelf-col-count">(${colPosts.length})</span>
               </div>
@@ -1074,7 +1102,7 @@ function renderPosts() {
       })
       .join("");
 
-    const addColCard = state.isAdmin
+    const addColCard = state.boardExists
       ? `<button class="shelf-add-column-card" type="button" data-col-action="add">+ Thêm cột mới</button>`
       : "";
 
@@ -1094,38 +1122,79 @@ function renderPosts() {
   el.postsGrid.innerHTML = visiblePosts.map((post) => renderPostCardHTML(post)).join("");
 }
 
-async function handleAddSectionPrompt() {
-  if (!state.isAdmin) return;
-  const title = window.prompt("Nhập tên cột / nhóm mới (ví dụ: Tài liệu, Nhóm 1, Nhóm 2...):");
-  if (!title || !title.trim()) return;
+function selectSectionColor(color) {
+  state.selectedSectionColor = color || "";
+  el.sectionColorPicker.querySelectorAll(".color-swatch").forEach((btn) => {
+    btn.classList.toggle("selected", (btn.dataset.color || "") === state.selectedSectionColor);
+  });
+}
+
+function openSectionModal(secId = null) {
+  if (!state.user) {
+    openGuestModal(() => openSectionModal(secId));
+    return;
+  }
+  const sections = getBoardSections();
+  const existing = secId ? sections.find((s) => s.id === secId) : null;
+  if (secId && !state.isAdmin) return;
+
+  el.sectionIdInput.value = existing ? existing.id : "";
+  el.sectionTitleInput.value = existing ? existing.title : "";
+  el.sectionModalTitle.textContent = existing ? "Chỉnh sửa tên & màu cột" : "Thêm cột mới";
+  selectSectionColor(existing?.color || "");
+  openModal("sectionModal");
+  setTimeout(() => el.sectionTitleInput.focus(), 50);
+}
+
+async function handleSectionSubmit(e) {
+  e.preventDefault();
+  if (!state.user) return;
+  const secId = el.sectionIdInput.value.trim();
+  const title = el.sectionTitleInput.value.trim();
+  if (!title) {
+    showToast("Vui lòng nhập tên cột.", "warning");
+    return;
+  }
 
   const sections = [...getBoardSections()];
-  const newSec = { id: `sec_${Date.now()}`, title: title.trim() };
-  sections.push(newSec);
+  if (secId) {
+    if (!state.isAdmin) return;
+    const idx = sections.findIndex((s) => s.id === secId);
+    if (idx === -1) return;
+    sections[idx] = { ...sections[idx], title, color: state.selectedSectionColor };
+  } else {
+    sections.push({
+      id: `sec_${Date.now()}`,
+      title,
+      color: state.selectedSectionColor
+    });
+  }
 
   try {
+    setButtonLoading(el.btnSubmitSection, true);
     await saveBoardSections(state.currentBoardId, sections);
-    showToast(`Đã thêm cột "${newSec.title}"!`, "success");
+    closeModal("sectionModal");
+    showToast(secId ? "Đã cập nhật cột!" : `Đã thêm cột "${title}"!`, "success");
   } catch (err) {
-    showToast("Không thể thêm cột: " + getFriendlyError(err), "error");
+    showToast("Không thể lưu cột: " + getFriendlyError(err), "error");
+  } finally {
+    setButtonLoading(el.btnSubmitSection, false);
   }
 }
 
 async function handleColumnAction(action, secId) {
+  if (action === "add") {
+    openSectionModal(null);
+    return;
+  }
   if (!state.isAdmin) return;
   const sections = [...getBoardSections()];
   const idx = sections.findIndex((s) => s.id === secId);
-
-  if (action === "add") {
-    await handleAddSectionPrompt();
-    return;
-  }
   if (idx === -1) return;
 
   if (action === "rename") {
-    const nextTitle = window.prompt("Đổi tên cột:", sections[idx].title);
-    if (!nextTitle || !nextTitle.trim()) return;
-    sections[idx] = { ...sections[idx], title: nextTitle.trim() };
+    openSectionModal(secId);
+    return;
   } else if (action === "left" && idx > 0) {
     const [moved] = sections.splice(idx, 1);
     sections.splice(idx - 1, 0, moved);
