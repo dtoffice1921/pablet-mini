@@ -26,15 +26,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=14";
+} from "./firebase.js?v=15";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=14";
+} from "./drive.js?v=15";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=14";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=15";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -1948,6 +1948,7 @@ async function handlePostFormSubmit(e) {
   if (state.isSubmitting) return;
 
   const title = el.postTitleInput.value.trim();
+  const linkUrl = (el.postLinkInput?.value || "").trim();
   const content = el.postContentInput.value.trim();
   const editingId = el.postIdInput.value.trim();
 
