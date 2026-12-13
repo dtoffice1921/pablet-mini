@@ -33,7 +33,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=11";
+} from "./config.js?v=12";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -185,7 +185,7 @@ export function subscribeBoardsList(callback, onError) {
   );
 }
 
-export async function createBoard({ title, description, background, visibilityMode }, user) {
+export async function createBoard({ title, description, background, visibilityMode, sections = [], requireApproval = false, isFrozen = false }, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   if (!user) throw new Error("Bạn cần đăng nhập quản trị để tạo bảng.");
 
@@ -197,6 +197,9 @@ export async function createBoard({ title, description, background, visibilityMo
     description: (description || "").trim(),
     background: background || "slate",
     visibilityMode: visibilityMode === "private" ? "private" : "all",
+    sections: Array.isArray(sections) ? sections : [],
+    requireApproval: Boolean(requireApproval),
+    isFrozen: Boolean(isFrozen),
     ownerUid: user.uid,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
@@ -251,7 +254,7 @@ export function subscribeBoardSettings(boardId, callback, onError) {
   );
 }
 
-export async function saveBoardSettings(boardId, { title, description, background, visibilityMode }, user) {
+export async function saveBoardSettings(boardId, { title, description, background, visibilityMode, isFrozen = false, requireApproval = false }, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   const settingsRef = getBoardDocRef(boardId);
   const data = {
@@ -259,6 +262,8 @@ export async function saveBoardSettings(boardId, { title, description, backgroun
     description: description.trim(),
     background: background || "slate",
     visibilityMode: visibilityMode === "private" ? "private" : "all",
+    isFrozen: Boolean(isFrozen),
+    requireApproval: Boolean(requireApproval),
     updatedAt: serverTimestamp()
   };
   if (user?.uid) {
@@ -343,6 +348,8 @@ export async function createPost(boardId, postData, user) {
     fileUrl: postData.fileUrl || "",
     fileName: postData.fileName || "",
     fileType: postData.fileType || "none",
+    linkUrl: (postData.linkUrl || "").trim(),
+    approvalStatus: postData.approvalStatus || "approved",
     sectionId: postData.sectionId || "",
     postType: postData.postType || "normal",
     poll: postData.poll || null,
@@ -367,9 +374,27 @@ export async function updatePost(boardId, postId, updateData) {
     fileUrl: updateData.fileUrl || "",
     fileName: updateData.fileName || "",
     fileType: updateData.fileType || "none",
+    linkUrl: (updateData.linkUrl || "").trim(),
     sectionId: updateData.sectionId || "",
     postType: updateData.postType || "normal",
     poll: updateData.poll || null
+  });
+}
+
+
+export async function approvePost(boardId, postId) {
+  if (!db) throw new Error("Chưa cấu hình Firebase.");
+  await updateDoc(getPostDocRef(boardId, postId), {
+    approvalStatus: "approved"
+  });
+}
+
+export async function gradePost(boardId, postId, grade, gradeNote = "") {
+  if (!db) throw new Error("Chưa cấu hình Firebase.");
+  await updateDoc(getPostDocRef(boardId, postId), {
+    grade: grade === null || grade === "" ? null : Number(grade),
+    gradeNote: (gradeNote || "").trim(),
+    gradedAt: serverTimestamp()
   });
 }
 
