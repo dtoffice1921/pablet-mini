@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pablet Mini — Bảng Tương Tác Trực Tuyến</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body data-board-bg="slate">
+  <!-- Thanh điều hướng trên cùng -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-area">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+            <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+            <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+          </svg>
+        </div>
+        <div class="board-meta">
+          <div class="board-title-row">
+            <h1 id="boardTitle" class="board-title">Pablet Mini</h1>
+            <span id="adminBadge" class="badge-admin hidden">Quản trị viên</span>
+          </div>
+          <p id="boardDescription" class="board-desc">
+            Bảng tương tác trực tuyến chia sẻ ý tưởng, hình ảnh và tài liệu học tập theo thời gian thực.
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <!-- Nút cài đặt bảng (chỉ hiện với quản trị viên) -->
+        <button id="btnBoardSettings" class="btn btn-ghost hidden" type="button" title="Cài đặt bảng">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span class="btn-label">Cài đặt bảng</span>
+        </button>
+
+        <!-- Khu vực tài khoản -->
+        <button id="btnLogin" class="btn btn-google" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.14-4.06 1.14-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24z"/>
+            <path fill="#FBBC05" d="M5.29 14.28A7.21 7.21 0 0 1 4.91 12c0-.79.14-1.56.38-2.28v-3.1H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l4-3.1z"/>
+            <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l4 3.1C6.23 6.88 8.88 4.77 12 4.77z"/>
+          </svg>
+          <span>Đăng nhập Google</span>
+        </button>
+
+        <div id="userChip" class="user-chip hidden">
+          <img id="userAvatar" class="user-avatar" src="" alt="Ảnh đại diện" referrerpolicy="no-referrer" />
+          <span id="userName" class="user-name"></span>
+          <button id="btnLogout" class="btn btn-icon" type="button" title="Đăng xuất" aria-label="Đăng xuất">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Thanh thông báo chế độ xem thử (tự ẩn khi đã cấu hình Firebase) -->
+  <div id="demoBanner" class="demo-banner hidden" role="status">
+    <div class="demo-banner-inner">
+      <span>
+        <strong>Chế độ xem thử giao diện:</strong> Bạn chưa điền khóa <code>firebaseConfig</code> trong <code>js/config.js</code>. Dữ liệu bên dưới là bài đăng mẫu để kiểm tra bố cục Masonry.
+      </span>
+    </div>
+  </div>
+
+  <!-- Thanh công cụ tìm kiếm & thống kê nhanh -->
+  <section class="toolbar" aria-label="Công cụ bảng">
+    <div class="toolbar-inner">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input id="searchInput" type="search" placeholder="Tìm theo tiêu đề, nội dung hoặc tác giả..." autocomplete="off" />
+      </div>
+      <div class="toolbar-meta">
+        <span id="postCount" class="post-count">0 bài đăng</span>
+        <button id="btnNewPostTop" class="btn btn-primary hidden" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Đăng bài mới</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Khu vực chính hiển thị lưới Masonry -->
+  <main class="board-main">
+    <div id="loadingBoard" class="board-state">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Đang tải bài đăng từ bảng...</p>
+    </div>
+
+    <div id="emptyBoard" class="board-state hidden">
+      <div class="empty-icon" aria-hidden="true">📌</div>
+      <h2>Bảng chưa có bài đăng nào</h2>
+      <p id="emptyBoardHint">Hãy đăng nhập bằng tài khoản Google để bắt đầu chia sẻ bài viết đầu tiên.</p>
+    </div>
+
+    <div id="postsGrid" class="masonry-grid" aria-live="polite"></div>
+  </main>
+
+  <!-- Nút nổi thêm bài đăng (chỉ hiện khi đã đăng nhập) -->
+  <button id="fabAddPost" class="fab hidden" type="button" title="Thêm bài đăng mới" aria-label="Thêm bài đăng mới">
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+      <line x1="12" y1="5" x2="12" y2="19"></line>
+      <line x1="5" y1="12" x2="19" y2="12"></line>
+    </svg>
+  </button>
+
+  <!-- Hộp thoại Tạo / Sửa bài đăng -->
+  <div id="postModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="postModalTitle">
+    <div class="modal-backdrop" data-close-modal="postModal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="postModalTitle">Đăng bài mới</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="postModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <form id="postForm" class="modal-body">
+        <input type="hidden" id="postIdInput" />
+
+        <div class="form-group">
+          <label for="postTitleInput">Tiêu đề bài đăng <span class="required">*</span></label>
+          <input
+            id="postTitleInput"
+            type="text"
+            maxlength="140"
+            placeholder="Ví dụ: Tổng hợp công thức Vật lý chương 1..."
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="postContentInput">Nội dung</label>
+          <textarea
+            id="postContentInput"
+            rows="4"
+            maxlength="3000"
+            placeholder="Viết chia sẻ, ghi chú hoặc hướng dẫn của bạn tại đây..."
+          ></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>Màu nền thẻ</label>
+          <div id="colorPicker" class="color-picker" role="radiogroup" aria-label="Chọn màu nền thẻ">
+            <button type="button" class="color-swatch selected" data-color="#ffffff" style="--swatch:#ffffff" title="Trắng tinh khôi" aria-label="Trắng"></button>
+            <button type="button" class="color-swatch" data-color="#fef9c3" style="--swatch:#fef9c3" title="Vàng kem" aria-label="Vàng kem"></button>
+            <button type="button" class="color-swatch" data-color="#dcfce7" style="--swatch:#dcfce7" title="Xanh bạc hà" aria-label="Xanh bạc hà"></button>
+            <button type="button" class="color-swatch" data-color="#dbeafe" style="--swatch:#dbeafe" title="Xanh dương nhạt" aria-label="Xanh dương nhạt"></button>
+            <button type="button" class="color-swatch" data-color="#fce7f3" style="--swatch:#fce7f3" title="Hồng phấn" aria-label="Hồng phấn"></button>
+            <button type="button" class="color-swatch" data-color="#ede9fe" style="--swatch:#ede9fe" title="Tím oải hương" aria-label="Tím oải hương"></button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="postFileInput">Đính kèm ảnh hoặc tài liệu (tối đa 10MB)</label>
+          <label class="file-dropzone" for="postFileInput">
+            <input
+              id="postFileInput"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            />
+            <span class="file-dropzone-text">
+              <strong>Chọn tệp từ máy</strong> (JPG, PNG, WEBP, PDF, DOCX)
+            </span>
+            <span class="file-dropzone-sub">Ảnh sẽ được tự động nén tối ưu (tối đa 1600px) trước khi tải lên Google Drive.</span>
+          </label>
+
+          <!-- Khu vực xem trước tệp đính kèm -->
+          <div id="filePreviewBox" class="file-preview hidden">
+            <img id="filePreviewImg" class="file-preview-img hidden" src="" alt="Xem trước ảnh đính kèm" />
+            <div class="file-preview-meta">
+              <span id="filePreviewName" class="file-preview-name"></span>
+              <span id="filePreviewInfo" class="file-preview-info"></span>
+            </div>
+            <button id="btnRemoveFile" class="btn btn-danger-ghost btn-sm" type="button">Gỡ tệp</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn btn-ghost" type="button" data-close-modal="postModal">Hủy</button>
+          <button id="btnSubmitPost" class="btn btn-primary" type="submit">
+            <span class="btn-spinner hidden" aria-hidden="true"></span>
+            <span id="btnSubmitPostText">Đăng bài</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Cài đặt bảng (chỉ Quản trị viên) -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-backdrop" data-close-modal="settingsModal"></div>
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">Cài đặt bảng</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="settingsModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <form id="settingsForm" class="modal-body">
+        <div class="form-group">
+          <label for="boardTitleInput">Tiêu đề bảng <span class="required">*</span></label>
+          <input id="boardTitleInput" type="text" maxlength="80" required />
+        </div>
+
+        <div class="form-group">
+          <label for="boardDescInput">Mô tả ngắn</label>
+          <textarea id="boardDescInput" rows="2" maxlength="200"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>Màu nền bảng</label>
+          <div id="boardBgPicker" class="bg-picker" role="radiogroup" aria-label="Chọn màu nền bảng">
+            <button type="button" class="bg-swatch selected" data-bg="slate" title="Xám xanh hiện đại">Xám sáng</button>
+            <button type="button" class="bg-swatch" data-bg="sky" title="Xanh da trời dịu">Xanh trời</button>
+            <button type="button" class="bg-swatch" data-bg="mint" title="Xanh ngọc dịu">Xanh ngọc</button>
+            <button type="button" class="bg-swatch" data-bg="warm" title="Kem ấm áp">Kem ấm</button>
+            <button type="button" class="bg-swatch" data-bg="lavender" title="Tím pastel">Tím nhẹ</button>
+            <button type="button" class="bg-swatch" data-bg="dark" title="Tối dịu mắt">Chế độ tối</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn btn-ghost" type="button" data-close-modal="settingsModal">Hủy</button>
+          <button id="btnSaveSettings" class="btn btn-primary" type="submit">
+            <span class="btn-spinner hidden" aria-hidden="true"></span>
+            <span>Lưu thay đổi</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Hộp thoại xem ảnh phóng to (Lightbox) -->
+  <div id="lightboxModal" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Xem ảnh phóng to">
+    <div class="lightbox-backdrop" data-close-modal="lightboxModal"></div>
+    <div class="lightbox-content">
+      <button class="lightbox-close" type="button" data-close-modal="lightboxModal" aria-label="Đóng ảnh">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+      <img id="lightboxImg" src="" alt="Ảnh phóng to" />
+      <div class="lightbox-bar">
+        <span id="lightboxCaption" class="lightbox-caption"></span>
+        <a id="lightboxOriginalLink" class="lightbox-link" href="#" target="_blank" rel="noopener noreferrer">
+          Mở ảnh gốc ↗
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thông báo nổi (Toast) -->
+  <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

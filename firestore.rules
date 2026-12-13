@@ -1,0 +1,75 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Kiểm tra người dùng đã đăng nhập Firebase Authentication hay chưa
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Kiểm tra email có nằm trong danh sách Quản trị viên (Chủ bảng) hay không
+    // Đã cấu hình đồng bộ với ADMIN_EMAILS trong js/config.js
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email in [
+          'vanloinguyenag@gmail.com'
+        ];
+    }
+
+    // Kiểm tra người dùng có phải tác giả của tài liệu hay không
+    function isOwner(data) {
+      return isSignedIn() && request.auth.uid == data.authorUid;
+    }
+
+    // Cài đặt bảng (tiêu đề, mô tả, màu nền): Ai cũng đọc được, chỉ Quản trị viên được sửa
+    match /settings/board {
+      allow read: if true;
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Bộ sưu tập bài đăng (posts)
+    match /posts/{postId} {
+      // Mọi người (kể cả chưa đăng nhập) đều có thể xem bài đăng
+      allow read: if true;
+
+      // Chỉ người đã đăng nhập mới được tạo bài và authorUid phải khớp với UID của chính mình
+      allow create: if isSignedIn()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 140;
+
+      // Cho phép:
+      // 1. Tác giả hoặc Quản trị viên sửa nội dung bài đăng (không được đổi authorUid)
+      // 2. Bất kỳ người dùng đã đăng nhập nào cập nhật duy nhất trường likedBy (thả tim)
+      allow update: if isSignedIn() && (
+        (
+          (isOwner(resource.data) || isAdmin())
+          && request.resource.data.authorUid == resource.data.authorUid
+        )
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+      );
+
+      // Chỉ tác giả hoặc Quản trị viên mới được xóa bài đăng
+      allow delete: if isOwner(resource.data) || isAdmin();
+
+      // Bộ sưu tập con bình luận (comments) nằm trong từng bài đăng
+      match /comments/{commentId} {
+        allow read: if true;
+
+        allow create: if isSignedIn()
+          && request.resource.data.authorUid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 500;
+
+        allow update: if false;
+
+        // Chỉ tác giả bình luận hoặc Quản trị viên mới được xóa bình luận
+        allow delete: if isOwner(resource.data) || isAdmin();
+      }
+    }
+  }
+}
