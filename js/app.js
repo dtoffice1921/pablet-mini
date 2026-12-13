@@ -26,15 +26,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=13";
+} from "./firebase.js?v=14";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=13";
+} from "./drive.js?v=14";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=13";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=14";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -352,14 +352,14 @@ function bindEvents() {
   });
   el.btnManageBoards.addEventListener("click", openBoardsModal);
   el.btnStats.addEventListener("click", openStatsModal);
-  el.btnPrintBoard.addEventListener("click", () => window.print());
-  el.btnPrintFromStats.addEventListener("click", () => {
+  el.btnPrintBoard?.addEventListener("click", () => window.print());
+  el.btnPrintFromStats?.addEventListener("click", () => {
     closeModal("statsModal");
     setTimeout(() => window.print(), 150);
   });
   el.btnExportCsv.addEventListener("click", exportStatsCsv);
-  el.gradeForm.addEventListener("submit", handleGradeSubmit);
-  el.btnClearGrade.addEventListener("click", handleClearGrade);
+  el.gradeForm?.addEventListener("submit", handleGradeSubmit);
+  el.btnClearGrade?.addEventListener("click", handleClearGrade);
   el.btnShareBoard.addEventListener("click", () => openShareModal(state.currentBoardId, state.boardSettings.title));
 
   el.searchInput.addEventListener("input", (e) => {
@@ -625,7 +625,7 @@ function updateAuthUI() {
   el.btnBoardSettings.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.dragHint.classList.toggle("hidden", !(state.isAdmin && state.posts.length > 1));
   el.btnAddSection.classList.toggle("hidden", !state.boardExists || locked);
-  el.btnPrintBoard.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
+  el.btnPrintBoard?.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
 
   if (loggedIn) {
     const savedGuestName = state.user.isAnonymous ? (localStorage.getItem("dt_padlet_guest_name") || "Học sinh") : "";
@@ -1169,6 +1169,16 @@ function renderPosts() {
     const firstSectionId = sections[0].id;
     const validIds = new Set(sections.map((s) => s.id));
     const postsBySection = new Map(sections.map((s) => [s.id, []]));
+    const totalCountBySection = new Map(sections.map((s) => [s.id, 0]));
+
+    for (const post of state.posts) {
+      const isAuthor = Boolean(state.user && post.authorUid === state.user.uid);
+      if (!state.isAdmin && state.boardSettings.requireApproval && post.approvalStatus === "pending" && !isAuthor) {
+        continue;
+      }
+      const targetSecId = validIds.has(post.sectionId) ? post.sectionId : firstSectionId;
+      totalCountBySection.set(targetSecId, (totalCountBySection.get(targetSecId) || 0) + 1);
+    }
 
     for (const post of visiblePosts) {
       const targetSecId = validIds.has(post.sectionId) ? post.sectionId : firstSectionId;
@@ -1178,6 +1188,7 @@ function renderPosts() {
     const colsHTML = sections
       .map((sec, idx) => {
         const colPosts = postsBySection.get(sec.id) || [];
+        const totalColCount = totalCountBySection.get(sec.id) ?? colPosts.length;
         const canAdd = Boolean(state.boardExists && !isBoardLockedForCurrentUser());
         const adminColBtns = state.isAdmin
           ? `
@@ -1199,7 +1210,7 @@ function renderPosts() {
             <div class="${headerClass}" ${headerStyle}>
               <div class="shelf-col-title-wrap">
                 <h2 class="shelf-col-title">${escapeHtml(sec.title)}</h2>
-                <span class="shelf-col-count">(${colPosts.length})</span>
+                <span class="shelf-col-count">(${totalColCount})</span>
               </div>
               ${adminColBtns}
             </div>
