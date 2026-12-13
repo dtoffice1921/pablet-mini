@@ -18,6 +18,7 @@ import {
   onSnapshot,
   query,
   orderBy,
+  writeBatch,
   serverTimestamp,
   arrayUnion,
   arrayRemove
@@ -28,7 +29,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js";
+} from "./config.js?v=3";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -45,25 +46,26 @@ if (isFirebaseConfigured()) {
   googleProvider.setCustomParameters({ prompt: "select_account" });
 }
 
-/**
- * Kiểm tra trạng thái sẵn sàng của dịch vụ Firebase.
- */
 export function isFirebaseReady() {
   return Boolean(app && auth && db);
+}
+
+/**
+ * Kiểm tra một email có thuộc danh sách Quản trị viên hay không.
+ */
+export function isAdminEmail(email) {
+  if (!email) return false;
+  const normalized = String(email).trim().toLowerCase();
+  return ADMIN_EMAILS.some((adminEmail) => adminEmail.trim().toLowerCase() === normalized);
 }
 
 /**
  * Kiểm tra người dùng hiện tại có phải Quản trị viên (Chủ bảng) hay không.
  */
 export function isAdminUser(user) {
-  if (!user || !user.email) return false;
-  const email = user.email.trim().toLowerCase();
-  return ADMIN_EMAILS.some((adminEmail) => adminEmail.trim().toLowerCase() === email);
+  return Boolean(user && isAdminEmail(user.email));
 }
 
-/**
- * Đăng nhập nhanh bằng tài khoản Google.
- */
 export async function loginWithGoogle() {
   if (!auth || !googleProvider) {
     throw new Error("Chưa cấu hình Firebase trong tệp js/config.js.");
@@ -72,17 +74,11 @@ export async function loginWithGoogle() {
   return result.user;
 }
 
-/**
- * Đăng xuất tài khoản hiện tại.
- */
 export async function logoutUser() {
   if (!auth) return;
   await signOut(auth);
 }
 
-/**
- * Lắng nghe sự thay đổi trạng thái đăng nhập người dùng.
- */
 export function subscribeAuth(callback) {
   if (!auth) {
     callback(null);
@@ -132,10 +128,6 @@ function getCommentDocRef(boardId, postId, commentId) {
 /* ==========================================================================
    Quản lý danh sách bảng thảo luận (Multi-Board)
    ========================================================================== */
-
-/**
- * Lắng nghe danh sách tất cả các bảng thảo luận do Quản trị viên tạo.
- */
 export function subscribeBoardsList(callback, onError) {
   if (!db) {
     callback([]);
@@ -157,10 +149,7 @@ export function subscribeBoardsList(callback, onError) {
   );
 }
 
-/**
- * Tạo một bảng thảo luận mới với mã đường dẫn thân thiện (slug) và lưu vào Firestore.
- */
-export async function createBoard({ title, description, background }, user) {
+export async function createBoard({ title, description, background, visibilityMode }, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   if (!user) throw new Error("Bạn cần đăng nhập quản trị để tạo bảng.");
 
@@ -171,6 +160,8 @@ export async function createBoard({ title, description, background }, user) {
     title: title.trim(),
     description: (description || "").trim(),
     background: background || "slate",
+    visibilityMode: visibilityMode === "private" ? "private" : "all",
+    ownerUid: user.uid,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
@@ -179,9 +170,6 @@ export async function createBoard({ title, description, background }, user) {
   return slug;
 }
 
-/**
- * Xóa một bảng thảo luận cùng toàn bộ bài đăng và bình luận bên trong (không xóa bảng mặc định).
- */
 export async function deleteBoard(boardId) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   if (!boardId || boardId === DEFAULT_BOARD_ID) {
@@ -198,12 +186,9 @@ export async function deleteBoard(boardId) {
   await deleteDoc(doc(db, "boards", boardId));
 }
 
-/**
- * Lắng nghe thông tin bảng hiện tại (tiêu đề, mô tả, màu nền) theo thời gian thực.
- */
 export function subscribeBoardSettings(boardId, callback, onError) {
   if (!db) {
-    callback({ ...DEFAULT_BOARD_SETTINGS }, true);
+    callback({ ...DEFAULT_BOARD_SETTINGS, visibilityMode: "all" }, true);
     return () => {};
   }
 
@@ -212,14 +197,15 @@ export function subscribeBoardSettings(boardId, callback, onError) {
     settingsRef,
     (snapshot) => {
       if (snapshot.exists()) {
-        callback({ ...DEFAULT_BOARD_SETTINGS, ...snapshot.data() }, true);
+        callback({ ...DEFAULT_BOARD_SETTINGS, visibilityMode: "all", ...snapshot.data() }, true);
       } else if (!boardId || boardId === DEFAULT_BOARD_ID) {
-        callback({ ...DEFAULT_BOARD_SETTINGS }, true);
+        callback({ ...DEFAULT_BOARD_SETTINGS, visibilityMode: "all" }, true);
       } else {
         callback({
           title: "Không tìm thấy bảng thảo luận",
           description: "Đường dẫn bảng này không tồn tại hoặc đã bị quản trị viên xóa.",
-          background: "slate"
+          background: "slate",
+          visibilityMode: "all"
         }, false);
       }
     },
@@ -229,31 +215,25 @@ export function subscribeBoardSettings(boardId, callback, onError) {
   );
 }
 
-/**
- * Cập nhật thông tin bảng hiện tại (chỉ Quản trị viên).
- */
-export async function saveBoardSettings(boardId, { title, description, background }) {
+export async function saveBoardSettings(boardId, { title, description, background, visibilityMode }, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   const settingsRef = getBoardDocRef(boardId);
-  await setDoc(
-    settingsRef,
-    {
-      title: title.trim(),
-      description: description.trim(),
-      background: background || "slate",
-      updatedAt: serverTimestamp()
-    },
-    { merge: true }
-  );
+  const data = {
+    title: title.trim(),
+    description: description.trim(),
+    background: background || "slate",
+    visibilityMode: visibilityMode === "private" ? "private" : "all",
+    updatedAt: serverTimestamp()
+  };
+  if (user?.uid) {
+    data.ownerUid = user.uid;
+  }
+  await setDoc(settingsRef, data, { merge: true });
 }
 
 /* ==========================================================================
-   Bài đăng và bình luận theo từng bảng
+   Bài đăng, sắp xếp thứ tự kéo thả và bình luận theo từng bảng
    ========================================================================== */
-
-/**
- * Lắng nghe danh sách bài đăng của bảng hiện tại theo thời gian thực.
- */
 export function subscribePosts(boardId, callback, onError) {
   if (!db) return () => {};
   const postsQuery = query(getPostsCollectionRef(boardId), orderBy("createdAt", "desc"));
@@ -264,6 +244,21 @@ export function subscribePosts(boardId, callback, onError) {
         id: item.id,
         ...item.data()
       }));
+
+      // Sắp xếp ưu tiên theo thứ tự kéo thả (order tăng dần), bài chưa có order xếp theo thời gian mới nhất
+      posts.sort((a, b) => {
+        const hasOrderA = typeof a.order === "number";
+        const hasOrderB = typeof b.order === "number";
+        if (hasOrderA && hasOrderB && a.order !== b.order) {
+          return a.order - b.order;
+        }
+        if (hasOrderA && !hasOrderB) return 1;
+        if (!hasOrderA && hasOrderB) return -1;
+        const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : Date.now();
+        const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : Date.now();
+        return timeB - timeA;
+      });
+
       callback(posts);
     },
     (err) => {
@@ -273,8 +268,17 @@ export function subscribePosts(boardId, callback, onError) {
 }
 
 /**
- * Tạo bài đăng mới trong bảng hiện tại.
+ * Lưu thứ tự mới của toàn bộ bài đăng sau khi quản trị viên kéo thả.
  */
+export async function savePostsOrder(boardId, orderedPostIds) {
+  if (!db) throw new Error("Chưa cấu hình Firebase.");
+  const batch = writeBatch(db);
+  orderedPostIds.forEach((postId, index) => {
+    batch.update(getPostDocRef(boardId, postId), { order: index });
+  });
+  await batch.commit();
+}
+
 export async function createPost(boardId, postData, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   if (!user) throw new Error("Bạn cần đăng nhập để đăng bài.");
@@ -288,6 +292,8 @@ export async function createPost(boardId, postData, user) {
     fileType: postData.fileType || "none",
     authorUid: user.uid,
     authorName: user.displayName || user.email || "Thành viên",
+    authorEmail: (user.email || "").trim().toLowerCase(),
+    authorIsAdmin: isAdminUser(user),
     authorPhoto: user.photoURL || "",
     likedBy: [],
     createdAt: serverTimestamp()
@@ -296,9 +302,6 @@ export async function createPost(boardId, postData, user) {
   return addDoc(getPostsCollectionRef(boardId), payload);
 }
 
-/**
- * Cập nhật nội dung bài đăng đã có.
- */
 export async function updatePost(boardId, postId, updateData) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   await updateDoc(getPostDocRef(boardId, postId), {
@@ -311,9 +314,6 @@ export async function updatePost(boardId, postId, updateData) {
   });
 }
 
-/**
- * Xóa bài đăng cùng toàn bộ bình luận con bên trong.
- */
 export async function deletePost(boardId, postId) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   const commentSnap = await getDocs(getCommentsCollectionRef(boardId, postId));
@@ -321,9 +321,6 @@ export async function deletePost(boardId, postId) {
   await deleteDoc(getPostDocRef(boardId, postId));
 }
 
-/**
- * Thả tim hoặc bỏ thả tim cho bài đăng.
- */
 export async function togglePostLike(boardId, postId, uid, isCurrentlyLiked) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   await updateDoc(getPostDocRef(boardId, postId), {
@@ -331,9 +328,6 @@ export async function togglePostLike(boardId, postId, uid, isCurrentlyLiked) {
   });
 }
 
-/**
- * Lắng nghe danh sách bình luận của một bài đăng theo thời gian thực.
- */
 export function subscribeComments(boardId, postId, callback, onError) {
   if (!db) return () => {};
   const commentsQuery = query(
@@ -355,9 +349,6 @@ export function subscribeComments(boardId, postId, callback, onError) {
   );
 }
 
-/**
- * Thêm bình luận mới vào bài đăng.
- */
 export async function addComment(boardId, postId, text, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   if (!user) throw new Error("Bạn cần đăng nhập để bình luận.");
@@ -370,17 +361,11 @@ export async function addComment(boardId, postId, text, user) {
   });
 }
 
-/**
- * Xóa một bình luận trong bài đăng.
- */
 export async function deleteComment(boardId, postId, commentId) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   await deleteDoc(getCommentDocRef(boardId, postId, commentId));
 }
 
-/**
- * Tạo mã định danh URL gọn đẹp không dấu từ tiêu đề tiếng Việt kèm hậu tố ngẫu nhiên 4 ký tự.
- */
 function generateBoardSlug(title) {
   const base = String(title || "bang")
     .normalize("NFD")

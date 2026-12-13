@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css" />
+  <link rel="stylesheet" href="./css/style.css?v=3" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -61,7 +61,7 @@
         <button id="btnBoardSettings" class="btn btn-ghost hidden" type="button" title="Cài đặt bảng hiện tại">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
           <span class="btn-label">Cài đặt</span>
         </button>
@@ -92,12 +92,10 @@
     </div>
   </header>
 
-  <!-- Thanh thông báo chế độ xem thử (tự ẩn khi đã cấu hình Firebase) -->
-  <div id="demoBanner" class="demo-banner hidden" role="status">
-    <div class="demo-banner-inner">
-      <span>
-        <strong>Chế độ xem thử giao diện:</strong> Bạn chưa điền khóa <code>firebaseConfig</code> trong <code>js/config.js</code>. Dữ liệu bên dưới là bài đăng mẫu để kiểm tra bố cục Masonry.
-      </span>
+  <!-- Thanh thông báo chế độ riêng tư (khi bảng bật chế độ chỉ thấy bài Thầy & của mình) -->
+  <div id="privacyBanner" class="privacy-banner hidden" role="status">
+    <div class="privacy-banner-inner">
+      <span id="privacyBannerText"></span>
     </div>
   </div>
 
@@ -112,6 +110,7 @@
         <input id="searchInput" type="search" placeholder="Tìm theo tiêu đề, nội dung hoặc tác giả..." autocomplete="off" />
       </div>
       <div class="toolbar-meta">
+        <span id="dragHint" class="drag-hint hidden">Kéo biểu tượng ⋮⋮ trên thẻ để sắp xếp</span>
         <span id="postCount" class="post-count">0 bài đăng</span>
         <button id="btnNewPostTop" class="btn btn-primary hidden" type="button">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -124,7 +123,7 @@
     </div>
   </section>
 
-  <!-- Khu vực chính hiển thị lưới Masonry -->
+  <!-- Khu vực chính hiển thị lưới thẻ bài đăng -->
   <main class="board-main">
     <div id="loadingBoard" class="board-state">
       <div class="spinner" aria-hidden="true"></div>
@@ -137,7 +136,7 @@
       <p id="emptyBoardHint">Hãy đăng nhập bằng tài khoản Google để bắt đầu chia sẻ bài viết đầu tiên.</p>
     </div>
 
-    <div id="postsGrid" class="masonry-grid" aria-live="polite"></div>
+    <div id="postsGrid" class="posts-grid" aria-live="polite"></div>
   </main>
 
   <!-- Nút nổi thêm bài đăng (chỉ hiện khi đã đăng nhập) -->
@@ -212,7 +211,6 @@
             <span class="file-dropzone-sub">Ảnh sẽ được tự động nén tối ưu (tối đa 1600px) trước khi tải lên Google Drive.</span>
           </label>
 
-          <!-- Khu vực xem trước tệp đính kèm -->
           <div id="filePreviewBox" class="file-preview hidden">
             <img id="filePreviewImg" class="file-preview-img hidden" src="" alt="Xem trước ảnh đính kèm" />
             <div class="file-preview-meta">
@@ -250,11 +248,10 @@
 
       <div class="modal-body">
         <div class="boards-top-bar">
-          <p class="boards-helper">Mỗi cuộc thảo luận có đường dẫn và mã QR riêng, dữ liệu lưu tách biệt nhau.</p>
+          <p class="boards-helper">Mỗi cuộc thảo luận có đường dẫn, mã QR và quyền hiển thị riêng.</p>
           <button id="btnOpenCreateBoard" class="btn btn-primary btn-sm" type="button">+ Tạo bảng mới</button>
         </div>
 
-        <!-- Biểu mẫu tạo bảng mới (ẩn/hiện gọn ngay trong hộp thoại) -->
         <form id="createBoardForm" class="create-board-box hidden">
           <div class="form-group">
             <label for="newBoardTitleInput">Tên bảng / Chủ đề thảo luận <span class="required">*</span></label>
@@ -276,6 +273,25 @@
             ></textarea>
           </div>
           <div class="form-group">
+            <label>Quyền xem bài đăng của học sinh</label>
+            <div class="visibility-options">
+              <label class="visibility-option">
+                <input type="radio" name="newBoardVisibility" value="all" checked />
+                <span>
+                  <strong>Công khai giữa các nhóm</strong>
+                  <small>Các nhóm thấy bài đăng của tất cả nhóm khác.</small>
+                </span>
+              </label>
+              <label class="visibility-option">
+                <input type="radio" name="newBoardVisibility" value="private" />
+                <span>
+                  <strong>Nộp bài riêng tư</strong>
+                  <small>Các nhóm chỉ thấy bài của Thầy tạo sẵn và bài của chính mình.</small>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div class="form-group">
             <label>Màu nền bảng</label>
             <div id="newBoardBgPicker" class="bg-picker" role="radiogroup">
               <button type="button" class="bg-swatch selected" data-bg="slate">Xám sáng</button>
@@ -295,7 +311,6 @@
           </div>
         </form>
 
-        <!-- Danh sách các bảng -->
         <div id="boardsList" class="boards-list"></div>
       </div>
     </div>
@@ -332,7 +347,7 @@
   <!-- Hộp thoại Cài đặt bảng hiện tại (chỉ Quản trị viên) -->
   <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-backdrop" data-close-modal="settingsModal"></div>
-    <div class="modal-dialog modal-dialog-sm">
+    <div class="modal-dialog">
       <div class="modal-header">
         <h2 id="settingsModalTitle">Cài đặt bảng hiện tại</h2>
         <button class="btn btn-icon" type="button" data-close-modal="settingsModal" aria-label="Đóng">
@@ -352,6 +367,26 @@
         <div class="form-group">
           <label for="boardDescInput">Mô tả ngắn</label>
           <textarea id="boardDescInput" rows="2" maxlength="200"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>Quyền xem bài đăng của học sinh</label>
+          <div class="visibility-options">
+            <label class="visibility-option">
+              <input type="radio" name="boardVisibility" value="all" checked />
+              <span>
+                <strong>1. Các nhóm thấy bài đăng của nhóm khác</strong>
+                <small>Thảo luận mở: mọi học sinh đều xem và bình luận chéo bài của nhau.</small>
+              </span>
+            </label>
+            <label class="visibility-option">
+              <input type="radio" name="boardVisibility" value="private" />
+              <span>
+                <strong>2. Chỉ thấy bài của Thầy tạo sẵn và của mình</strong>
+                <small>Nộp bài độc lập: học sinh không thấy bài làm của nhóm khác; Thầy vẫn thấy đủ tất cả.</small>
+              </span>
+            </label>
+          </div>
         </div>
 
         <div class="form-group">
@@ -400,6 +435,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=3"></script>
 </body>
 </html>

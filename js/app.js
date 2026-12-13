@@ -1,6 +1,7 @@
 import {
   DEFAULT_BOARD_ID,
   isFirebaseReady,
+  isAdminEmail,
   isAdminUser,
   loginWithGoogle,
   logoutUser,
@@ -11,6 +12,7 @@ import {
   subscribeBoardSettings,
   saveBoardSettings,
   subscribePosts,
+  savePostsOrder,
   createPost,
   updatePost,
   deletePost,
@@ -18,15 +20,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js";
+} from "./firebase.js?v=3";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js";
+} from "./drive.js?v=3";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=3";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -37,7 +39,7 @@ const state = {
   isDemoMode: !isFirebaseReady(),
   currentBoardId: getBoardIdFromUrl(),
   boardExists: true,
-  boardSettings: { ...DEFAULT_BOARD_SETTINGS },
+  boardSettings: { ...DEFAULT_BOARD_SETTINGS, visibilityMode: "all" },
   boardsList: [],
   posts: [],
   commentsByPost: new Map(),
@@ -49,6 +51,7 @@ const state = {
   selectedCardColor: "#ffffff",
   selectedBoardBg: "slate",
   selectedNewBoardBg: "slate",
+  draggingPostId: null,
   pendingFile: null,
   existingAttachment: {
     fileUrl: "",
@@ -73,8 +76,10 @@ const el = {
   userAvatar: document.getElementById("userAvatar"),
   userName: document.getElementById("userName"),
   btnLogout: document.getElementById("btnLogout"),
-  demoBanner: document.getElementById("demoBanner"),
+  privacyBanner: document.getElementById("privacyBanner"),
+  privacyBannerText: document.getElementById("privacyBannerText"),
   searchInput: document.getElementById("searchInput"),
+  dragHint: document.getElementById("dragHint"),
   postCount: document.getElementById("postCount"),
   btnNewPostTop: document.getElementById("btnNewPostTop"),
   fabAddPost: document.getElementById("fabAddPost"),
@@ -137,18 +142,17 @@ function init() {
   bindEvents();
 
   if (state.isDemoMode) {
-    el.demoBanner.classList.remove("hidden");
     el.loadingBoard.classList.add("hidden");
-    applyBoardSettings(DEFAULT_BOARD_SETTINGS);
+    applyBoardSettings({ ...DEFAULT_BOARD_SETTINGS, visibilityMode: "all" });
     renderPosts();
     return;
   }
 
-  // Lắng nghe trạng thái đăng nhập
   subscribeAuth((user) => {
     state.user = user;
     state.isAdmin = isAdminUser(user);
     updateAuthUI();
+    updatePrivacyBanner();
 
     if (state.isAdmin && !state.boardsListUnsub) {
       state.boardsListUnsub = subscribeBoardsList(
@@ -167,10 +171,8 @@ function init() {
     renderPosts();
   });
 
-  // Kết nối bảng theo tham số URL ?board=...
   connectToBoard(state.currentBoardId);
 
-  // Hỗ trợ nút Back / Forward của trình duyệt khi chuyển bảng
   window.addEventListener("popstate", () => {
     const nextBoardId = getBoardIdFromUrl();
     if (nextBoardId !== state.currentBoardId) {
@@ -179,18 +181,12 @@ function init() {
   });
 }
 
-/**
- * Đọc mã bảng từ tham số ?board=... trên thanh địa chỉ.
- */
 function getBoardIdFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const raw = (params.get("board") || "").trim();
   return raw || DEFAULT_BOARD_ID;
 }
 
-/**
- * Tạo đường dẫn chia sẻ hoàn chỉnh cho một bảng cụ thể.
- */
 function buildBoardShareUrl(boardId) {
   const url = new URL(window.location.href);
   url.hash = "";
@@ -202,9 +198,6 @@ function buildBoardShareUrl(boardId) {
   return url.toString();
 }
 
-/**
- * Chuyển sang một bảng thảo luận khác, hủy đăng ký các luồng lắng nghe cũ và nạp dữ liệu mới.
- */
 function switchBoard(boardId) {
   const targetId = boardId || DEFAULT_BOARD_ID;
   const nextUrl = buildBoardShareUrl(targetId);
@@ -216,7 +209,6 @@ function switchBoard(boardId) {
 }
 
 function connectToBoard(boardId) {
-  // Dọn dẹp luồng lắng nghe của bảng cũ
   if (state.boardSettingsUnsub) {
     state.boardSettingsUnsub();
     state.boardSettingsUnsub = null;
@@ -239,19 +231,19 @@ function connectToBoard(boardId) {
   el.emptyBoard.classList.add("hidden");
   el.loadingBoard.classList.remove("hidden");
 
-  // Lắng nghe thông tin bảng hiện tại
   state.boardSettingsUnsub = subscribeBoardSettings(
     state.currentBoardId,
     (settings, exists) => {
       state.boardExists = exists;
       applyBoardSettings(settings);
       updateAuthUI();
+      updatePrivacyBanner();
       renderBoardsList();
+      renderPosts();
     },
     (err) => showToast("Không thể tải cài đặt bảng: " + getFriendlyError(err), "error")
   );
 
-  // Lắng nghe bài đăng của bảng hiện tại
   state.postsUnsub = subscribePosts(
     state.currentBoardId,
     (posts) => {
@@ -268,7 +260,7 @@ function connectToBoard(boardId) {
 }
 
 /* ==========================================================================
-   Gắn sự kiện giao diện
+   Gắn sự kiện giao diện & kéo thả sắp xếp bài đăng
    ========================================================================== */
 function bindEvents() {
   el.btnLogin.addEventListener("click", handleLogin);
@@ -281,13 +273,11 @@ function bindEvents() {
   el.btnManageBoards.addEventListener("click", openBoardsModal);
   el.btnShareBoard.addEventListener("click", () => openShareModal(state.currentBoardId, state.boardSettings.title));
 
-  // Tìm kiếm tức thì
   el.searchInput.addEventListener("input", (e) => {
     state.searchQuery = e.target.value.trim().toLowerCase();
     renderPosts();
   });
 
-  // Chọn màu nền thẻ & màu nền bảng
   el.colorPicker.addEventListener("click", (e) => {
     const swatch = e.target.closest(".color-swatch");
     if (swatch) selectCardColor(swatch.dataset.color);
@@ -303,7 +293,6 @@ function bindEvents() {
     if (swatch) selectNewBoardBg(swatch.dataset.bg);
   });
 
-  // Quản lý bảng mới
   el.btnOpenCreateBoard.addEventListener("click", () => {
     el.createBoardForm.classList.remove("hidden");
     el.newBoardTitleInput.focus();
@@ -316,18 +305,14 @@ function bindEvents() {
   el.createBoardForm.addEventListener("submit", handleCreateBoardSubmit);
   el.boardsList.addEventListener("click", handleBoardsListClick);
 
-  // Sao chép đường dẫn chia sẻ
   el.btnCopyShareLink.addEventListener("click", handleCopyShareLink);
 
-  // Chọn và gỡ tệp đính kèm
   el.postFileInput.addEventListener("change", handleFileSelect);
   el.btnRemoveFile.addEventListener("click", clearAttachmentSelection);
 
-  // Gửi biểu mẫu bài đăng & cài đặt bảng
   el.postForm.addEventListener("submit", handlePostFormSubmit);
   el.settingsForm.addEventListener("submit", handleSettingsFormSubmit);
 
-  // Đóng hộp thoại bằng nút đóng hoặc bấm nền mờ
   document.addEventListener("click", (e) => {
     const closeTarget = e.target.closest("[data-close-modal]");
     if (closeTarget) {
@@ -349,10 +334,103 @@ function bindEvents() {
 
   el.postsGrid.addEventListener("click", handleGridClick);
   el.postsGrid.addEventListener("submit", handleGridSubmit);
+
+  // Sự kiện kéo thả sắp xếp thứ tự thẻ bài đăng (chỉ Quản trị viên)
+  el.postsGrid.addEventListener("dragstart", handleDragStart);
+  el.postsGrid.addEventListener("dragover", handleDragOver);
+  el.postsGrid.addEventListener("dragleave", handleDragLeave);
+  el.postsGrid.addEventListener("drop", handleDrop);
+  el.postsGrid.addEventListener("dragend", handleDragEnd);
 }
 
 /* ==========================================================================
-   Cập nhật giao diện xác thực & cài đặt bảng
+   Logic kéo thả sắp xếp bài đăng (Quản trị viên)
+   ========================================================================== */
+function canDragReorder() {
+  return state.isAdmin && !state.isDemoMode && !state.searchQuery;
+}
+
+function handleDragStart(e) {
+  if (!canDragReorder()) {
+    e.preventDefault();
+    return;
+  }
+  const card = e.target.closest(".post-card");
+  if (!card) return;
+
+  // Không kích hoạt kéo khi người dùng đang thao tác trên ô nhập liệu hoặc nút bấm
+  if (e.target.closest("input, textarea, button, a")) {
+    e.preventDefault();
+    return;
+  }
+
+  state.draggingPostId = card.dataset.postId;
+  card.classList.add("dragging");
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", state.draggingPostId);
+}
+
+function handleDragOver(e) {
+  if (!state.draggingPostId) return;
+  const targetCard = e.target.closest(".post-card");
+  if (!targetCard || targetCard.dataset.postId === state.draggingPostId) return;
+
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+
+  el.postsGrid.querySelectorAll(".post-card.drag-over").forEach((c) => {
+    if (c !== targetCard) c.classList.remove("drag-over");
+  });
+  targetCard.classList.add("drag-over");
+}
+
+function handleDragLeave(e) {
+  const targetCard = e.target.closest(".post-card");
+  if (targetCard && !targetCard.contains(e.relatedTarget)) {
+    targetCard.classList.remove("drag-over");
+  }
+}
+
+async function handleDrop(e) {
+  if (!state.draggingPostId) return;
+  e.preventDefault();
+
+  const targetCard = e.target.closest(".post-card");
+  if (!targetCard) return;
+  targetCard.classList.remove("drag-over");
+
+  const draggedId = state.draggingPostId;
+  const targetId = targetCard.dataset.postId;
+  if (!draggedId || !targetId || draggedId === targetId) return;
+
+  const fromIndex = state.posts.findIndex((p) => p.id === draggedId);
+  const toIndex = state.posts.findIndex((p) => p.id === targetId);
+  if (fromIndex === -1 || toIndex === -1) return;
+
+  // Cập nhật ngay trên giao diện và đồng bộ lên Firestore
+  const reordered = [...state.posts];
+  const [moved] = reordered.splice(fromIndex, 1);
+  reordered.splice(toIndex, 0, moved);
+  state.posts = reordered.map((p, idx) => ({ ...p, order: idx }));
+  renderPosts();
+
+  try {
+    await savePostsOrder(state.currentBoardId, state.posts.map((p) => p.id));
+    showToast("Đã lưu thứ tự bài đăng!", "success");
+  } catch (err) {
+    showToast("Không thể lưu thứ tự bài đăng: " + getFriendlyError(err), "error");
+  }
+}
+
+function handleDragEnd() {
+  state.draggingPostId = null;
+  el.postsGrid.querySelectorAll(".post-card.dragging, .post-card.drag-over").forEach((c) => {
+    c.classList.remove("dragging", "drag-over");
+  });
+}
+
+/* ==========================================================================
+   Cập nhật giao diện xác thực, cài đặt bảng & chế độ riêng tư
    ========================================================================== */
 function updateAuthUI() {
   const loggedIn = Boolean(state.user);
@@ -366,6 +444,7 @@ function updateAuthUI() {
   el.adminBadge.classList.toggle("hidden", !state.isAdmin);
   el.btnManageBoards.classList.toggle("hidden", !state.isAdmin);
   el.btnBoardSettings.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
+  el.dragHint.classList.toggle("hidden", !(state.isAdmin && state.posts.length > 1));
 
   if (loggedIn) {
     el.userName.textContent = state.user.displayName || state.user.email;
@@ -378,8 +457,22 @@ function updateAuthUI() {
   }
 }
 
+function updatePrivacyBanner() {
+  const isPrivate = state.boardSettings.visibilityMode === "private";
+  el.privacyBanner.classList.toggle("hidden", !isPrivate);
+  if (!isPrivate) return;
+
+  if (state.isAdmin) {
+    el.privacyBannerText.textContent =
+      "🔒 Chế độ nộp bài riêng tư đang bật: Học sinh chỉ thấy bài do Thầy tạo và bài của chính mình (Thầy vẫn xem được đủ tất cả).";
+  } else {
+    el.privacyBannerText.textContent =
+      "🔒 Chế độ nộp bài riêng tư: Bạn đang xem các bài do Giáo viên tạo sẵn và bài đăng của chính bạn.";
+  }
+}
+
 function applyBoardSettings(settings) {
-  state.boardSettings = { ...DEFAULT_BOARD_SETTINGS, ...settings };
+  state.boardSettings = { ...DEFAULT_BOARD_SETTINGS, visibilityMode: "all", ...settings };
   el.boardTitle.textContent = state.boardSettings.title;
   el.boardDescription.textContent = state.boardSettings.description;
   document.title = `${state.boardSettings.title} — Pablet Mini`;
@@ -387,11 +480,6 @@ function applyBoardSettings(settings) {
 }
 
 async function handleLogin() {
-  if (state.isDemoMode) {
-    showToast("Vui lòng điền cấu hình Firebase vào js/config.js để kích hoạt đăng nhập Google.", "warning");
-    return;
-  }
-
   try {
     el.btnLogin.disabled = true;
     await loginWithGoogle();
@@ -432,6 +520,7 @@ function renderBoardsList() {
       id: DEFAULT_BOARD_ID,
       title: "Bảng chung (Mặc định)",
       description: "Bảng gốc ban đầu của Pablet Mini — lưu giữ các bài đăng mặc định.",
+      visibilityMode: state.currentBoardId === DEFAULT_BOARD_ID ? state.boardSettings.visibilityMode : "all",
       isDefault: true
     },
     ...state.boardsList
@@ -440,12 +529,14 @@ function renderBoardsList() {
   el.boardsList.innerHTML = allBoards
     .map((board) => {
       const isActive = board.id === state.currentBoardId;
+      const isPrivate = board.visibilityMode === "private";
       return `
         <div class="board-item ${isActive ? "active" : ""}">
           <div class="board-item-info">
             <div class="board-item-title-row">
               <span class="board-item-title">${escapeHtml(board.title || "Bảng chưa đặt tên")}</span>
               ${isActive ? `<span class="board-item-badge">Đang mở</span>` : ""}
+              ${isPrivate ? `<span class="board-item-badge" style="background:#fef3c7;color:#92400e;">🔒 Riêng tư</span>` : ""}
             </div>
             <p class="board-item-desc">${escapeHtml(board.description || "Chưa có mô tả")}</p>
           </div>
@@ -473,6 +564,9 @@ async function handleCreateBoardSubmit(e) {
 
   const title = el.newBoardTitleInput.value.trim();
   const description = el.newBoardDescInput.value.trim();
+  const visibilityInput = el.createBoardForm.querySelector('input[name="newBoardVisibility"]:checked');
+  const visibilityMode = visibilityInput ? visibilityInput.value : "all";
+
   if (!title) {
     showToast("Vui lòng nhập tên bảng thảo luận.", "warning");
     return;
@@ -484,7 +578,7 @@ async function handleCreateBoardSubmit(e) {
     spinner.classList.remove("hidden");
 
     const newBoardId = await createBoard(
-      { title, description, background: state.selectedNewBoardBg },
+      { title, description, background: state.selectedNewBoardBg, visibilityMode },
       state.user
     );
 
@@ -565,7 +659,7 @@ async function handleCopyShareLink() {
 }
 
 /* ==========================================================================
-   Đồng bộ bình luận theo thời gian thực cho từng bài đăng
+   Đồng bộ bình luận & Lọc hiển thị bài đăng (công khai / riêng tư)
    ========================================================================== */
 function syncCommentListeners(posts) {
   const activeIds = new Set(posts.map((p) => p.id));
@@ -594,27 +688,48 @@ function syncCommentListeners(posts) {
   }
 }
 
-/* ==========================================================================
-   Hiển thị lưới bài đăng Masonry
-   ========================================================================== */
+/**
+ * Kiểm tra một bài đăng có được phép hiển thị với người xem hiện tại hay không.
+ * - Quản trị viên luôn thấy mọi bài đăng.
+ * - Chế độ "all": Mọi người thấy tất cả bài đăng.
+ * - Chế độ "private": Học sinh chỉ thấy bài của Giáo viên tạo sẵn và bài của chính mình.
+ */
+function isPostVisibleToCurrentUser(post) {
+  if (state.isAdmin) return true;
+  if (state.boardSettings.visibilityMode !== "private") return true;
+
+  // Bài của chính người dùng đang đăng nhập
+  if (state.user && post.authorUid === state.user.uid) return true;
+
+  // Bài của Giáo viên / Quản trị viên tạo sẵn
+  if (post.authorIsAdmin === true) return true;
+  if (isAdminEmail(post.authorEmail)) return true;
+  if (state.boardSettings.ownerUid && post.authorUid === state.boardSettings.ownerUid) return true;
+  if (state.boardSettings.createdBy && post.authorUid === state.boardSettings.createdBy) return true;
+
+  return false;
+}
+
 function renderPosts() {
   const keyword = state.searchQuery;
-  const filtered = state.posts.filter((post) => {
+  const visiblePosts = state.posts.filter((post) => {
+    if (!isPostVisibleToCurrentUser(post)) return false;
     if (!keyword) return true;
     const haystack = `${post.title || ""} ${post.content || ""} ${post.authorName || ""}`.toLowerCase();
     return haystack.includes(keyword);
   });
 
-  el.postCount.textContent = `${filtered.length} bài đăng`;
+  el.postCount.textContent = `${visiblePosts.length} bài đăng`;
+  el.dragHint.classList.toggle("hidden", !(canDragReorder() && visiblePosts.length > 1));
 
-  if (filtered.length === 0) {
+  if (visiblePosts.length === 0) {
     el.postsGrid.innerHTML = "";
     el.emptyBoard.classList.remove("hidden");
     return;
   }
 
   el.emptyBoard.classList.add("hidden");
-  el.postsGrid.innerHTML = filtered.map((post) => renderPostCardHTML(post)).join("");
+  el.postsGrid.innerHTML = visiblePosts.map((post) => renderPostCardHTML(post)).join("");
 }
 
 function renderPostCardHTML(post) {
@@ -623,6 +738,7 @@ function renderPostCardHTML(post) {
   const isAuthor = Boolean(state.user && post.authorUid === state.user.uid);
   const canEdit = !state.isDemoMode && isAuthor;
   const canDelete = !state.isDemoMode && (isAuthor || state.isAdmin);
+  const draggable = canDragReorder();
   const comments = state.commentsByPost.get(post.id) || [];
   const avatarSrc = post.authorPhoto || buildFallbackAvatar(post.authorName || "?");
   const cardBg = isValidHexColor(post.cardColor) ? post.cardColor : "#ffffff";
@@ -677,9 +793,15 @@ function renderPostCardHTML(post) {
     : `<p class="comment-login-hint">Đăng nhập Google để thả tim và bình luận.</p>`;
 
   return `
-    <article class="post-card" data-post-id="${escapeAttr(post.id)}" style="background-color: ${cardBg};">
+    <article
+      class="post-card ${draggable ? "is-draggable" : ""}"
+      data-post-id="${escapeAttr(post.id)}"
+      ${draggable ? 'draggable="true"' : ""}
+      style="background-color: ${cardBg};"
+    >
       <div class="post-card-header">
         <div class="post-author">
+          ${draggable ? `<span class="drag-handle" title="Kéo thả để đổi vị trí bài đăng" aria-hidden="true">⋮⋮</span>` : ""}
           <img class="post-author-avatar" src="${escapeAttr(avatarSrc)}" alt="${escapeAttr(post.authorName || "Thành viên")}" referrerpolicy="no-referrer" />
           <div class="post-author-info">
             <span class="post-author-name">${escapeHtml(post.authorName || "Thành viên")}</span>
@@ -1016,6 +1138,11 @@ function openSettingsModal() {
   el.boardTitleInput.value = state.boardSettings.title || "";
   el.boardDescInput.value = state.boardSettings.description || "";
   selectBoardBg(state.boardSettings.background || "slate");
+
+  const mode = state.boardSettings.visibilityMode === "private" ? "private" : "all";
+  const radio = el.settingsForm.querySelector(`input[name="boardVisibility"][value="${mode}"]`);
+  if (radio) radio.checked = true;
+
   openModal("settingsModal");
 }
 
@@ -1032,6 +1159,9 @@ async function handleSettingsFormSubmit(e) {
 
   const title = el.boardTitleInput.value.trim();
   const description = el.boardDescInput.value.trim();
+  const visibilityInput = el.settingsForm.querySelector('input[name="boardVisibility"]:checked');
+  const visibilityMode = visibilityInput ? visibilityInput.value : "all";
+
   if (!title) {
     showToast("Tiêu đề bảng không được để trống.", "warning");
     return;
@@ -1041,11 +1171,16 @@ async function handleSettingsFormSubmit(e) {
   try {
     el.btnSaveSettings.disabled = true;
     spinner.classList.remove("hidden");
-    await saveBoardSettings(state.currentBoardId, {
-      title,
-      description,
-      background: state.selectedBoardBg
-    });
+    await saveBoardSettings(
+      state.currentBoardId,
+      {
+        title,
+        description,
+        background: state.selectedBoardBg,
+        visibilityMode
+      },
+      state.user
+    );
     showToast("Đã lưu cài đặt bảng!", "success");
     closeModal("settingsModal");
   } catch (err) {
@@ -1132,7 +1267,7 @@ function getFriendlyError(err) {
   if (!err) return "Đã xảy ra lỗi không xác định.";
   const code = err.code || "";
   if (code === "permission-denied") {
-    return "Bạn không có quyền thực hiện thao tác này (hãy chắc chắn bạn đã Publish bản firestore.rules mới).";
+    return "Bạn không có quyền thực hiện thao tác này.";
   }
   if (code === "auth/unauthorized-domain") {
     return "Tên miền hiện tại chưa được cấp phép trong Firebase Authentication (Authorized domains).";
