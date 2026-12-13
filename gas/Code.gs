@@ -14,14 +14,16 @@
  */
 
 const FOLDER_ID = "1QQ2XWNvFLSOzf0tx3wnoPhKi8rAReKmI";
-const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10MB
+const MAX_FILE_BYTES = 50 * 1024 * 1024; // 50MB
 
 const ALLOWED_MIME_TYPES = [
   "image/jpeg",
   "image/png",
   "image/webp",
   "application/pdf",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ];
 
 /**
@@ -52,7 +54,7 @@ function doPost(e) {
     if (ALLOWED_MIME_TYPES.indexOf(mimeType) === -1) {
       return createJsonResponse({
         success: false,
-        error: "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận JPG, PNG, WEBP, PDF hoặc DOCX."
+        error: "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận JPG, PNG, WEBP, PDF, DOCX, PPTX hoặc XLSX."
       });
     }
 
@@ -61,7 +63,7 @@ function doPost(e) {
     if (bytes.length > MAX_FILE_BYTES) {
       return createJsonResponse({
         success: false,
-        error: "Dung lượng tệp vượt quá giới hạn 10MB."
+        error: "Dung lượng tệp vượt quá giới hạn 50MB."
       });
     }
 

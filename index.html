@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=8" />
+  <link rel="stylesheet" href="./css/style.css?v=9" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -239,15 +239,15 @@
         </div>
 
         <div class="form-group">
-          <label for="postFileInput">Đính kèm ảnh hoặc tài liệu (tối đa 10MB)</label>
+          <label for="postFileInput">Đính kèm ảnh hoặc tài liệu (tối đa 50MB)</label>
           <label class="file-dropzone" for="postFileInput">
             <input
               id="postFileInput"
               type="file"
-              accept="image/jpeg,image/png,image/webp,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept="image/jpeg,image/png,image/webp,.pdf,.docx,.pptx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             />
             <span class="file-dropzone-text">
-              <strong>Chọn tệp từ máy</strong> (JPG, PNG, WEBP, PDF, DOCX)
+              <strong>Chọn tệp từ máy</strong> (JPG, PNG, WEBP, PDF, DOCX, PPTX, XLSX)
             </span>
             <span class="file-dropzone-sub">Ảnh sẽ được tự động nén tối ưu (tối đa 1600px) trước khi tải lên Google Drive.</span>
           </label>
@@ -577,6 +577,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=8"></script>
+  <script type="module" src="./js/app.js?v=9"></script>
 </body>
 </html>

@@ -1,10 +1,19 @@
-import { GAS_UPLOAD_URL, UPLOAD_CONFIG, isDriveUploadConfigured } from "./config.js";
+import { GAS_UPLOAD_URL, UPLOAD_CONFIG, isDriveUploadConfigured } from "./config.js?v=9";
 
 const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const DOC_MIME_TYPES = [
   "application/pdf",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ];
+
+const DOC_EXT_TO_MIME = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+};
 
 /**
  * Kiểm tra định dạng và dung lượng tệp trước khi xử lý.
@@ -17,15 +26,16 @@ export function validateAttachmentFile(file) {
 
   const ext = (file.name.split(".").pop() || "").toLowerCase();
   const isImage = IMAGE_MIME_TYPES.includes(file.type) || ["jpg", "jpeg", "png", "webp"].includes(ext);
-  const isDoc = DOC_MIME_TYPES.includes(file.type) || ["pdf", "docx"].includes(ext);
+  const isDoc = DOC_MIME_TYPES.includes(file.type) || ["pdf", "docx", "pptx", "xlsx"].includes(ext);
 
   if (!isImage && !isDoc) {
-    throw new Error("Định dạng tệp không được hỗ trợ. Vui lòng chọn ảnh (JPG, PNG, WEBP) hoặc tài liệu (PDF, DOCX).");
+    throw new Error("Định dạng tệp không được hỗ trợ. Vui lòng chọn ảnh (JPG, PNG, WEBP) hoặc tài liệu (PDF, DOCX, PPTX, XLSX).");
   }
 
   if (file.size > UPLOAD_CONFIG.maxFileSizeBytes) {
     const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
-    throw new Error(`Tệp quá lớn (${sizeMB}MB). Vui lòng chọn tệp nhỏ hơn 10MB.`);
+    const maxMB = Math.round(UPLOAD_CONFIG.maxFileSizeBytes / (1024 * 1024));
+    throw new Error(`Tệp quá lớn (${sizeMB}MB). Vui lòng chọn tệp nhỏ hơn ${maxMB}MB.`);
   }
 
   return isImage ? "image" : "document";
@@ -98,9 +108,8 @@ export function readFileAsBase64(file) {
     reader.onload = () => {
       const result = String(reader.result || "");
       const base64Data = result.includes(",") ? result.split(",")[1] : result;
-      const fallbackMime = file.name.toLowerCase().endsWith(".pdf")
-        ? "application/pdf"
-        : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      const fallbackMime = DOC_EXT_TO_MIME[ext] || "application/octet-stream";
 
       resolve({
         base64Data,

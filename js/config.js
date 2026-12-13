@@ -30,7 +30,7 @@ export const ADMIN_EMAILS = [
  * Cấu hình giới hạn tệp đính kèm và nén ảnh phía trình duyệt.
  */
 export const UPLOAD_CONFIG = {
-  maxFileSizeBytes: 10 * 1024 * 1024, // Giới hạn 10MB
+  maxFileSizeBytes: 50 * 1024 * 1024, // Giới hạn 50MB
   maxImageWidth: 1600,                // Chiều rộng tối đa sau khi nén (px)
   imageQuality: 0.8                   // Chất lượng nén ảnh (0.0 - 1.0)
 };
