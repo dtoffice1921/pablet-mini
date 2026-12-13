@@ -26,15 +26,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=12";
+} from "./firebase.js?v=13";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=12";
+} from "./drive.js?v=13";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=12";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=13";
 
 /* ==========================================================================
    Trạng thái ứng dụng
