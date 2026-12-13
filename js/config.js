@@ -1,5 +1,5 @@
 /**
- * Tệp cấu hình tập trung cho ứng dụng Pablet Mini.
+ * Tệp cấu hình tập trung cho ứng dụng DT Padlet.
  * Toàn bộ thông số Firebase, cầu nối Google Apps Script và Quản trị viên đã được cấu hình hoàn chỉnh.
  */
 
@@ -14,7 +14,7 @@ export const firebaseConfig = {
 };
 
 /**
- * Đường dẫn Web App của Google Apps Script đã triển khai cho thư mục Pablet Mini trên Google Drive.
+ * Đường dẫn Web App của Google Apps Script đã triển khai cho thư mục lưu trữ trên Google Drive.
  */
 export const GAS_UPLOAD_URL = "https://script.google.com/macros/s/AKfycbyjME5k4hF47MJrTBYOVvaDHGhAjiLBgpeM1XDi2pvaOtQovjNqhvKOhxMQ7dMHInWd/exec";
 
@@ -39,7 +39,7 @@ export const UPLOAD_CONFIG = {
  * Thông tin bảng mặc định hiển thị trước khi đồng bộ từ Firestore.
  */
 export const DEFAULT_BOARD_SETTINGS = {
-  title: "Pablet Mini",
+  title: "DT Padlet",
   description: "Bảng tương tác trực tuyến chia sẻ ý tưởng, hình ảnh và tài liệu học tập theo thời gian thực.",
   background: "slate"
 };

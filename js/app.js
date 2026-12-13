@@ -20,15 +20,15 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=3";
+} from "./firebase.js?v=4";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=3";
+} from "./drive.js?v=4";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=3";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=4";
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -475,7 +475,7 @@ function applyBoardSettings(settings) {
   state.boardSettings = { ...DEFAULT_BOARD_SETTINGS, visibilityMode: "all", ...settings };
   el.boardTitle.textContent = state.boardSettings.title;
   el.boardDescription.textContent = state.boardSettings.description;
-  document.title = `${state.boardSettings.title} — Pablet Mini`;
+  document.title = `${state.boardSettings.title} — DT Padlet`;
   document.body.dataset.boardBg = state.boardSettings.background || "slate";
 }
 
@@ -519,7 +519,7 @@ function renderBoardsList() {
     {
       id: DEFAULT_BOARD_ID,
       title: "Bảng chung (Mặc định)",
-      description: "Bảng gốc ban đầu của Pablet Mini — lưu giữ các bài đăng mặc định.",
+      description: "Bảng gốc ban đầu của DT Padlet — lưu giữ các bài đăng mặc định.",
       visibilityMode: state.currentBoardId === DEFAULT_BOARD_ID ? state.boardSettings.visibilityMode : "all",
       isDefault: true
     },
@@ -632,7 +632,7 @@ async function handleBoardsListClick(e) {
 
 function openShareModal(boardId, title) {
   const shareUrl = buildBoardShareUrl(boardId);
-  el.shareBoardName.textContent = title || "Pablet Mini";
+  el.shareBoardName.textContent = title || "DT Padlet";
   el.shareLinkInput.value = shareUrl;
 
   const primaryQr = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&ecc=M&margin=12&data=${encodeURIComponent(shareUrl)}`;

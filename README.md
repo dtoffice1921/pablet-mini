@@ -1,6 +1,6 @@
-# Pablet Mini v2 — Bảng Tương Tác Trực Tuyến (Đa Bảng & Mã QR)
+# DT Padlet v2 — Bảng Tương Tác Trực Tuyến (Đa Bảng & Mã QR)
 
-**Pablet Mini** chạy miễn phí trên **GitHub Pages** (`https://dtoffice1921.github.io/pablet-mini/`), kết hợp **Firebase (gói Spark)** cho xác thực Google & Cloud Firestore thời gian thực, cùng **Google Apps Script** lưu trữ ảnh và tài liệu thẳng vào thư mục **Pablet Mini** trên Google Drive (`vanloinguyenag@gmail.com`).
+**DT Padlet** chạy miễn phí trên **GitHub Pages** (`https://dtoffice1921.github.io/pablet-mini/`), kết hợp **Firebase (gói Spark)** cho xác thực Google & Cloud Firestore thời gian thực, cùng **Google Apps Script** lưu trữ ảnh và tài liệu thẳng vào thư mục **DT Padlet** trên Google Drive (`vanloinguyenag@gmail.com`).
 
 ## Tính năng mới ở phiên bản v2
 
