@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=25";
+} from "./config.js?v=26";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=25";
+} from "./drive.js?v=26";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -523,18 +523,61 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
     isPass = !/(thiếu|bổ sung|chưa có tệp|chưa nộp|cần thêm|chưa đầy đủ)/i.test(aiData.reply || "");
   }
 
-  const comment = String(aiData.reply || "").trim().slice(0, 480) ||
+  const comment = sanitizePostedReviewComment(aiData.reply || "").slice(0, 480) ||
     (isPass
       ? "Bài nộp của nhóm đã đầy đủ yêu cầu. Làm tốt lắm!"
       : "Bài nộp có vẻ còn thiếu thông tin hoặc tệp sản phẩm. Các bạn bấm ✏️ Sửa bài để bổ sung nhé!");
 
-  const shortNote = String(aiData.submission?.content || comment).trim().slice(0, 220);
+  const shortNote = sanitizePostedReviewComment(aiData.submission?.content || comment).slice(0, 220);
 
   return {
     status: isPass ? "pass" : "needs_revision",
     comment,
     shortNote
   };
+}
+
+/**
+ * Làm sạch câu nhận xét AI trước khi đăng lên thẻ bài đã nộp:
+ * loại bỏ hoàn toàn các câu/vế vô tình nhắc tới "bản xem trước" hay "bấm xác nhận nộp bài"
+ * (vì đây là bài học sinh ĐÃ NỘP sẵn trên bảng, không phải đang nộp qua khung chat).
+ */
+export function sanitizePostedReviewComment(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text) return "";
+
+  const forbiddenPattern =
+    /(bản\s*xem\s*trước|xem\s*trước|xác\s*nhận\s*nộp\s*bài|bấm\s*(?:nút\s*)?['"“”]?xác\s*nhận|bấm\s*(?:nút\s*)?['"“”]?nộp\s*bài|nút\s*['"“”]?xác\s*nhận|nút\s*['"“”]?nộp\s*bài|đăng\s*bài\s*lên\s*bảng\s*nhé|xác\s*nhận\s*để\s*đăng)/i;
+
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/);
+  const cleanedSentences = [];
+
+  for (let s of sentences) {
+    s = s.trim();
+    if (!s) continue;
+    if (!forbiddenPattern.test(s)) {
+      cleanedSentences.push(s);
+      continue;
+    }
+
+    const clauses = s.split(/(?=[,;—–]|\s-\s)/);
+    const keptClauses = [];
+    for (const c of clauses) {
+      if (forbiddenPattern.test(c)) break;
+      keptClauses.push(c);
+    }
+    const rebuilt = keptClauses.join("").replace(/[,;:\-—–\s]+$/, "").trim();
+    if (rebuilt.length >= 12) {
+      cleanedSentences.push(/[.!?]$/.test(rebuilt) ? rebuilt : `${rebuilt}!`);
+    }
+  }
+
+  return cleanedSentences
+    .join(" ")
+    .replace(/\bPASS\b/g, "Đạt")
+    .replace(/\bNEEDS_REVISION\b/g, "Cần bổ sung")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 /**
@@ -579,7 +622,7 @@ export async function reviewGroupContentWithAi({
 
   const groupReviewInstruction = [
     `[CHẾ ĐỘ ĐỌC & NHẬN XÉT SÂU NỘI DUNG BÁO CÁO CỦA "${sectionTitle}" TRÊN BẢNG "${boardContext.title || "DT Padlet"}"]:`,
-    "Nhiệm vụ của bạn là ĐỌC KỸ TOÀN BỘ NỘI DUNG các thẻ hoạt động/bài báo cáo của nhóm dưới đây rồi viết 1 lời nhận xét thật cụ thể, sư phạm và sát đúng những gì CHÍNH NHÓM NÀY đã trình bày.",
+    "BỐI CẢNH: Đây là CÁC BÀI ĐÃ NỘP XONG TRÊN BẢNG (không phải học sinh đang gửi qua khung chat nhờ duyệt nộp). Nhiệm vụ của bạn là ĐỌC KỸ TOÀN BỘ NỘI DUNG các thẻ hoạt động/bài báo cáo của nhóm dưới đây rồi viết 1 lời nhận xét thật cụ thể, sư phạm và sát đúng những gì CHÍNH NHÓM NÀY đã trình bày.",
     teacherCards ? `Yêu cầu / nhiệm vụ do Giáo viên giao trên bảng:\n${teacherCards}` : "",
     boardPattern.summary ? `Quy cách nộp bài trên bảng:\n${boardPattern.summary}` : "",
     boardContext.aiPrompt ? `Hướng dẫn riêng của Thầy Lội cho bảng:\n${boardContext.aiPrompt}` : "",
@@ -589,8 +632,8 @@ export async function reviewGroupContentWithAi({
     statusDirective,
     "- BẮT BUỘC NHẮC TỚI NỘI DUNG CỤ THỂ CỦA NHÓM: Chỉ rõ các hoạt động/ý chính mà nhóm đã trình bày tốt (ví dụ: nêu rõ tên hoạt động, ý tưởng nổi bật, ví dụ thực tế hoặc tệp báo cáo của nhóm) + nhận xét mức độ đầy đủ/rõ ràng + 1 gợi ý ngắn để bài tốt hơn (nếu cần).",
     "- TUYỆT ĐỐI KHÔNG viết nhận xét chung chung sáo rỗng kiểu 'Nhóm làm tốt lắm' mà không nhắc gì đến nội dung bài viết của nhóm!",
-    "- Độ dài `reply`: 2–4 câu, tối đa 430 ký tự (sẽ đăng trực tiếp thành bình luận dưới bài của nhóm), xưng 'tôi', gọi 'nhóm'/'các bạn', lịch sự và khích lệ.",
-    "- KHÔNG nhắc đến 'bản xem trước' hay nút 'Xác nhận nộp bài', và KHÔNG chèn từ tiếng Anh như 'PASS' hay 'NEEDS_REVISION' vào lời nhận xét tiếng Việt.",
+    "- Độ dài `reply`: 2–4 câu, tối đa 430 ký tự (sẽ đăng trực tiếp thành bình luận dưới thẻ cuối cùng của cột nhóm), xưng 'tôi', gọi 'nhóm'/'các bạn', lịch sự và khích lệ.",
+    "- TUYỆT ĐỐI CẤM: Đây là bài ĐÃ NỘP SẴN trên bảng, KHÔNG BAO GIỜ viết 'kiểm tra lại bản xem trước', KHÔNG mời 'bấm xác nhận nộp bài' hay 'bấm nộp bài', và KHÔNG chèn từ tiếng Anh như 'PASS'/'NEEDS_REVISION'.",
     "",
     "BẮT BUỘC TRẢ VỀ ĐÚNG JSON:",
     '- `needsGroup`: false',
@@ -630,9 +673,9 @@ export async function reviewGroupContentWithAi({
   }
 
   const comment =
-    String(aiData.reply || "").trim().slice(0, 475) ||
+    sanitizePostedReviewComment(aiData.reply || "").slice(0, 475) ||
     `Chào ${sectionTitle}! Tôi đã đọc phần trình bày của nhóm và ghi nhận tinh thần hoàn thành bài đầy đủ, rõ ràng. Chúc mừng các bạn!`;
-  const shortNote = String(aiData.submission?.content || comment).trim().slice(0, 220);
+  const shortNote = sanitizePostedReviewComment(aiData.submission?.content || comment).slice(0, 220);
 
   return {
     status: isPass ? "pass" : "needs_revision",
@@ -1636,7 +1679,7 @@ export function createAiAssistantController({
           actionStatus === "pass"
             ? `Bài làm của nhóm đã đầy đủ nội dung theo yêu cầu của bảng "${ctx.title || "DT Padlet"}". Các bạn làm rất tốt, tiếp tục phát huy nhé!`
             : `Nhóm vui lòng kiểm tra lại và bổ sung đầy đủ nội dung theo yêu cầu của bảng "${ctx.title || "DT Padlet"}" nhé!`;
-        const commentText = String(aiSub.content || defaultComment).trim().slice(0, 480);
+        const commentText = (sanitizePostedReviewComment(aiSub.content || "") || defaultComment).slice(0, 480);
         const requestedScope =
           String(aiSub.groupName || "").trim().toLowerCase() === "warn_only" ||
           /can bo sung|chua dat/i.test(normUserText)
@@ -1674,7 +1717,7 @@ export function createAiAssistantController({
         ["ACTION_COMMENT_WARN", "ACTION_COMMENT_PASS", "ACTION_COMMENT_ONLY"].includes(rawActionTitle)
       ) {
         const aiSub = aiData.submission || {};
-        const commentText = String(aiSub.content || "").trim().slice(0, 480);
+        const commentText = sanitizePostedReviewComment(aiSub.content || "").slice(0, 480);
         const targetInfo = findTargetPostForTeacherAction(ctx, aiSub, text);
 
         if (targetInfo && commentText) {

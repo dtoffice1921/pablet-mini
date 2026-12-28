@@ -29,21 +29,21 @@ import {
   addAiComment,
   deleteComment,
   fetchBoardSnapshot
-} from "./firebase.js?v=25";
+} from "./firebase.js?v=26";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=25";
+} from "./drive.js?v=26";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=25";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=26";
 import {
   createAiAssistantController,
   reviewPostWithAi,
   reviewGroupContentWithAi,
   moderateCommentWithAi
-} from "./ai.js?v=25";
+} from "./ai.js?v=26";
 
 let aiAssistant = null;
 
@@ -2845,14 +2845,14 @@ async function runBulkTeacherChatUpdate({ boardId, status = "pass", commentText,
       }
     }
 
-    // 2. Với các cột/nhóm có bài học sinh nhưng chưa có thẻ nào được AI nhận xét -> chọn thẻ đại diện đầu tiên của nhóm đó
+    // 2. Với các cột/nhóm có bài học sinh nhưng chưa có thẻ nào được AI nhận xét -> chọn thẻ cuối cùng của cột nhóm đó
     if (sections.length > 0) {
       for (const sec of sections) {
         const colStudentPosts = studentPosts.filter((p) => p.sectionId === sec.id);
         if (colStudentPosts.length === 0) continue;
         const alreadyHasOne = colStudentPosts.some((p) => selectedIds.has(p.id));
         if (!alreadyHasOne) {
-          const rep = colStudentPosts[0];
+          const rep = colStudentPosts[colStudentPosts.length - 1];
           selectedIds.add(rep.id);
           targets.push(rep);
         }
@@ -2934,33 +2934,8 @@ function collectStudentGroupsOnBoard() {
 
 function pickMainContentPostForGroup(groupPosts) {
   if (!Array.isArray(groupPosts) || groupPosts.length === 0) return null;
-  if (groupPosts.length === 1) return groupPosts[0];
-
-  const isMemberCard = (p) =>
-    /^(?:danh sach\s*)?(?:ten\s*)?thanh vien\b/i.test(
-      String(p.title || "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/đ/g, "d")
-        .trim()
-    );
-
-  const nonMemberCards = groupPosts.filter((p) => !isMemberCard(p));
-  const pool = nonMemberCards.length > 0 ? nonMemberCards : groupPosts;
-
-  // Ưu tiên thẻ có tệp tài liệu sản phẩm hoặc nội dung chữ dài nhất
-  let best = pool[pool.length - 1];
-  let bestScore = -1;
-  for (const p of pool) {
-    const textLen = String(p.content || "").trim().length;
-    const docBonus = p.fileType === "document" ? 400 : (p.fileType === "image" ? 80 : 0);
-    const score = textLen + docBonus;
-    if (score >= bestScore) {
-      bestScore = score;
-      best = p;
-    }
-  }
-  return best;
+  // Luôn gắn bình luận nhận xét AI tại thẻ cuối cùng của cột nhóm theo quy luật thống nhất
+  return groupPosts[groupPosts.length - 1];
 }
 
 async function applyGroupContentReviewToFirestore({
