@@ -27,17 +27,23 @@ import {
   subscribeComments,
   addComment,
   addAiComment,
-  deleteComment
-} from "./firebase.js?v=24";
+  deleteComment,
+  fetchBoardSnapshot
+} from "./firebase.js?v=25";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=24";
+} from "./drive.js?v=25";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=24";
-import { createAiAssistantController, reviewPostWithAi, moderateCommentWithAi } from "./ai.js?v=24";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=25";
+import {
+  createAiAssistantController,
+  reviewPostWithAi,
+  reviewGroupContentWithAi,
+  moderateCommentWithAi
+} from "./ai.js?v=25";
 
 let aiAssistant = null;
 
@@ -231,12 +237,28 @@ const el = {
 };
 
 function buildAiBoardContext() {
+  const availableBoards = state.isAdmin
+    ? [
+        {
+          id: DEFAULT_BOARD_ID,
+          title:
+            state.currentBoardId === DEFAULT_BOARD_ID
+              ? (state.boardSettings.title || "Bảng mặc định")
+              : "Bảng mặc định"
+        },
+        ...(Array.isArray(state.boardsList)
+          ? state.boardsList.map((b) => ({ id: b.id, title: b.title || b.id }))
+          : [])
+      ]
+    : [];
+
   return {
     boardId: state.currentBoardId,
     title: state.boardSettings.title || "DT Padlet",
     description: state.boardSettings.description || "",
     aiPrompt: state.boardSettings.aiPrompt || "",
     requireApproval: Boolean(state.boardSettings.requireApproval),
+    availableBoards,
     sections: getBoardSections(),
     posts: state.posts
       .filter((p) => isPostVisibleToCurrentUser(p))
@@ -307,6 +329,8 @@ function init() {
       showToast(`🤖 Đã cập nhật đánh giá và bình luận cho "${post.title || "nhóm"}"!`, "success");
     },
     onTeacherBulkBoardAction: runBulkTeacherChatUpdate,
+    onTeacherBulkContentReview: runBulkGroupContentReviewForChat,
+    onTeacherReadOtherBoards: readOtherBoardsForAi,
     onTeacherScanDeleteComments: scanAndAutoDeleteOldCommentsForChat,
     showToast
   });
@@ -2618,10 +2642,11 @@ function openAiReviewModal(presetScope = "") {
   }
 
   // Chọn phạm vi mặc định (hoặc theo presetScope nếu mở từ nút dọn bình luận cũ)
-  const validPreset = typeof presetScope === "string" && ["pending", "all", "comments"].includes(presetScope)
-    ? presetScope
-    : "";
-  const defaultScope = validPreset || (pendingPosts.length > 0 ? "pending" : "all");
+  const validPreset =
+    typeof presetScope === "string" && ["pending", "groups_content", "all", "comments"].includes(presetScope)
+      ? presetScope
+      : "";
+  const defaultScope = validPreset || (pendingPosts.length > 0 ? "pending" : (sections.length > 0 ? "groups_content" : "all"));
   const scopeRadio = el.aiReviewModal?.querySelector(`input[name="aiReviewScope"][value="${defaultScope}"]`);
   if (scopeRadio) scopeRadio.checked = true;
 
@@ -2654,6 +2679,11 @@ async function handleStartAiBatchReview() {
 
   if (scope === "comments") {
     await runBatchCommentModerationScan();
+    return;
+  }
+
+  if (scope === "groups_content") {
+    await runBatchGroupContentReviewModal();
     return;
   }
 
@@ -2839,7 +2869,7 @@ async function runBulkTeacherChatUpdate({ boardId, status = "pass", commentText,
   const sections = getBoardSections();
   const updatedGroupSet = new Set();
   let updatedCount = 0;
-  const BATCH_SIZE = 5;
+  const BATCH_SIZE = 3;
 
   for (let i = 0; i < targets.length; i += BATCH_SIZE) {
     if (state.currentBoardId !== targetBoardId) break;
@@ -2847,16 +2877,20 @@ async function runBulkTeacherChatUpdate({ boardId, status = "pass", commentText,
     await Promise.all(
       chunk.map(async (post) => {
         if (state.currentBoardId !== targetBoardId) return;
-        await deleteExistingAiComments(targetBoardId, post.id);
-        await savePostAiReview(targetBoardId, post.id, {
-          status,
-          note: commentText.slice(0, 220),
-          autoApprove: false
-        });
-        await addAiComment(targetBoardId, post.id, commentText, state.user, status);
-        updatedCount += 1;
-        const sec = sections.find((s) => s.id === post.sectionId);
-        if (sec?.title) updatedGroupSet.add(sec.title);
+        try {
+          await deleteExistingAiComments(targetBoardId, post.id);
+          await savePostAiReview(targetBoardId, post.id, {
+            status,
+            note: commentText.slice(0, 220),
+            autoApprove: false
+          });
+          await addAiComment(targetBoardId, post.id, commentText, state.user, status);
+          updatedCount += 1;
+          const sec = sections.find((s) => s.id === post.sectionId);
+          if (sec?.title) updatedGroupSet.add(sec.title);
+        } catch (itemErr) {
+          console.error(`Lỗi cập nhật thẻ "${post.title}":`, itemErr);
+        }
       })
     );
   }
@@ -2866,6 +2900,318 @@ async function runBulkTeacherChatUpdate({ boardId, status = "pass", commentText,
     showToast(`🤖 AI đã cập nhật hàng loạt ${updatedCount} thẻ trên bảng hiện tại!`, "success");
   }
   return { updatedCount, updatedGroups };
+}
+
+function collectStudentGroupsOnBoard() {
+  const studentPosts = getStudentPostsForReview();
+  const sections = getBoardSections();
+  const groups = [];
+
+  if (sections.length > 0) {
+    const validIds = new Set(sections.map((s) => s.id));
+    for (const sec of sections) {
+      const colPosts = studentPosts.filter((p) => p.sectionId === sec.id);
+      if (colPosts.length > 0) {
+        groups.push({ sectionId: sec.id, groupTitle: sec.title, posts: colPosts });
+      }
+    }
+    const ungrouped = studentPosts.filter((p) => !validIds.has(p.sectionId));
+    if (ungrouped.length > 0) {
+      groups.push({ sectionId: "", groupTitle: "Bài chưa phân cột", posts: ungrouped });
+    }
+  } else {
+    for (const post of studentPosts) {
+      groups.push({
+        sectionId: "",
+        groupTitle: post.authorName || post.title || "Học sinh",
+        posts: [post]
+      });
+    }
+  }
+
+  return groups;
+}
+
+function pickMainContentPostForGroup(groupPosts) {
+  if (!Array.isArray(groupPosts) || groupPosts.length === 0) return null;
+  if (groupPosts.length === 1) return groupPosts[0];
+
+  const isMemberCard = (p) =>
+    /^(?:danh sach\s*)?(?:ten\s*)?thanh vien\b/i.test(
+      String(p.title || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .trim()
+    );
+
+  const nonMemberCards = groupPosts.filter((p) => !isMemberCard(p));
+  const pool = nonMemberCards.length > 0 ? nonMemberCards : groupPosts;
+
+  // Ưu tiên thẻ có tệp tài liệu sản phẩm hoặc nội dung chữ dài nhất
+  let best = pool[pool.length - 1];
+  let bestScore = -1;
+  for (const p of pool) {
+    const textLen = String(p.content || "").trim().length;
+    const docBonus = p.fileType === "document" ? 400 : (p.fileType === "image" ? 80 : 0);
+    const score = textLen + docBonus;
+    if (score >= bestScore) {
+      bestScore = score;
+      best = p;
+    }
+  }
+  return best;
+}
+
+async function applyGroupContentReviewToFirestore({
+  targetBoardId,
+  groupPosts,
+  result,
+  postComment = true,
+  allowAutoApprove = false
+}) {
+  const mainPost = pickMainContentPostForGroup(groupPosts);
+  if (!mainPost) return null;
+
+  for (const p of groupPosts) {
+    if (state.currentBoardId !== targetBoardId) return null;
+    const shouldClearComment = p.id === mainPost.id || hasExistingAiComment(p.id);
+    if (shouldClearComment && postComment) {
+      try {
+        await deleteExistingAiComments(targetBoardId, p.id);
+      } catch (_) {}
+    }
+
+    const shouldUpdateStatus =
+      p.id === mainPost.id ||
+      p.aiReviewStatus === "needs_revision" ||
+      p.aiReviewStatus === "pass" ||
+      hasExistingAiComment(p.id);
+
+    if (shouldUpdateStatus) {
+      const autoApprove = Boolean(
+        allowAutoApprove &&
+        result.status === "pass" &&
+        state.boardSettings.requireApproval &&
+        p.approvalStatus === "pending"
+      );
+      try {
+        await savePostAiReview(targetBoardId, p.id, {
+          status: result.status,
+          note: result.shortNote,
+          autoApprove
+        });
+      } catch (err) {
+        console.error(`Lỗi lưu đánh giá thẻ "${p.title}":`, err);
+      }
+    }
+  }
+
+  if (postComment && state.currentBoardId === targetBoardId) {
+    await addAiComment(targetBoardId, mainPost.id, result.comment, state.user, result.status);
+  }
+  return mainPost;
+}
+
+async function runBulkGroupContentReviewForChat({ boardId, forceStatus = "", extraInstruction = "" } = {}) {
+  const targetBoardId = boardId || state.currentBoardId;
+  if (!state.isAdmin || !state.user) {
+    throw new Error("Chỉ quản trị viên mới có quyền đọc và nhận xét nội dung toàn bảng.");
+  }
+  if (targetBoardId !== state.currentBoardId) {
+    throw new Error("Bảng hiện tại đã thay đổi, hủy thao tác để tránh sửa nhầm bảng.");
+  }
+
+  const groups = collectStudentGroupsOnBoard();
+  if (groups.length === 0) {
+    return { groupReports: [] };
+  }
+
+  const boardCtx = buildAiBoardContext();
+  const groupReports = [];
+
+  for (let i = 0; i < groups.length; i += 1) {
+    if (state.currentBoardId !== targetBoardId) break;
+    const group = groups[i];
+    try {
+      const result = await reviewGroupContentWithAi({
+        sectionTitle: group.groupTitle,
+        groupPosts: group.posts,
+        boardContext: boardCtx,
+        forceStatus,
+        extraInstruction
+      });
+      if (state.currentBoardId !== targetBoardId) break;
+
+      const mainPost = await applyGroupContentReviewToFirestore({
+        targetBoardId,
+        groupPosts: group.posts,
+        result,
+        postComment: true,
+        allowAutoApprove: false
+      });
+
+      groupReports.push({
+        groupTitle: group.groupTitle,
+        mainPostTitle: mainPost?.title || "",
+        status: result.status,
+        comment: result.comment
+      });
+    } catch (err) {
+      console.error(`Lỗi đọc & nhận xét ${group.groupTitle}:`, err);
+    }
+
+    if (i < groups.length - 1 && state.currentBoardId === targetBoardId) {
+      await new Promise((r) => setTimeout(r, 380));
+    }
+  }
+
+  if (groupReports.length > 0) {
+    showToast(`📝 AI đã đọc bài và đăng nhận xét nội dung cho ${groupReports.length} nhóm!`, "success");
+  }
+  return { groupReports };
+}
+
+async function runBatchGroupContentReviewModal() {
+  const groups = collectStudentGroupsOnBoard();
+  if (groups.length === 0) {
+    showToast("Hiện chưa có bài làm nào của học sinh trên bảng này.", "info");
+    return;
+  }
+
+  const postComments = Boolean(el.aiReviewPostCommentsInput?.checked);
+  const autoApprove = Boolean(el.aiReviewAutoApproveInput?.checked);
+  const targetBoardId = state.currentBoardId;
+
+  state.isBatchReviewing = true;
+  state.stopBatchReviewRequested = false;
+
+  setButtonLoading(el.btnStartAiBatchReview, true);
+  if (el.btnStartAiBatchReviewText) el.btnStartAiBatchReviewText.textContent = "Đang đọc bài các nhóm...";
+  el.btnStopAiBatchReview?.classList.remove("hidden");
+  if (el.btnStopAiBatchReview) el.btnStopAiBatchReview.disabled = false;
+  el.aiReviewProgressBox?.classList.remove("hidden");
+  el.aiReviewResultsList?.classList.remove("hidden");
+  if (el.aiReviewResultsList) el.aiReviewResultsList.innerHTML = "";
+
+  const boardCtx = buildAiBoardContext();
+  let passCount = 0;
+  let warnCount = 0;
+  let processed = 0;
+
+  for (const group of groups) {
+    if (state.stopBatchReviewRequested || state.currentBoardId !== targetBoardId) break;
+
+    const pctBefore = Math.round((processed / groups.length) * 100);
+    if (el.aiReviewProgressText) {
+      el.aiReviewProgressText.textContent = `Đang đọc nội dung (${processed + 1}/${groups.length}): ${group.groupTitle} (${group.posts.length} thẻ)...`;
+    }
+    if (el.aiReviewProgressPct) el.aiReviewProgressPct.textContent = `${pctBefore}%`;
+    if (el.aiReviewProgressBar) el.aiReviewProgressBar.style.width = `${pctBefore}%`;
+
+    try {
+      const res = await reviewGroupContentWithAi({
+        sectionTitle: group.groupTitle,
+        groupPosts: group.posts,
+        boardContext: boardCtx
+      });
+      if (state.currentBoardId !== targetBoardId) break;
+
+      const mainPost = await applyGroupContentReviewToFirestore({
+        targetBoardId,
+        groupPosts: group.posts,
+        result: res,
+        postComment: postComments,
+        allowAutoApprove: autoApprove
+      });
+
+      const isPass = res.status === "pass";
+      if (isPass) passCount += 1;
+      else warnCount += 1;
+
+      const itemEl = document.createElement("div");
+      itemEl.className = `ai-review-result-item ${isPass ? "pass" : "warn"}`;
+      itemEl.innerHTML = `
+        <div class="ai-review-result-head">
+          <span class="ai-review-result-title">📝 ${escapeHtml(group.groupTitle)} (${group.posts.length} thẻ${mainPost?.title ? ` • gắn tại "${escapeHtml(mainPost.title)}"` : ""})</span>
+          <span class="post-ai-badge ${isPass ? "pass" : "warn"}">${isPass ? "✅ Đạt" : "⚠️ Cần bổ sung"}</span>
+        </div>
+        <p class="ai-review-result-note">${escapeHtml(res.comment)}</p>
+      `;
+      el.aiReviewResultsList?.appendChild(itemEl);
+      if (el.aiReviewResultsList) {
+        el.aiReviewResultsList.scrollTop = el.aiReviewResultsList.scrollHeight;
+      }
+    } catch (err) {
+      const errEl = document.createElement("div");
+      errEl.className = "ai-review-result-item error";
+      errEl.innerHTML = `
+        <div class="ai-review-result-head">
+          <span class="ai-review-result-title">${escapeHtml(group.groupTitle)}</span>
+          <span class="post-ai-badge warn">Lỗi</span>
+        </div>
+        <p class="ai-review-result-note">${escapeHtml(getFriendlyError(err))}</p>
+      `;
+      el.aiReviewResultsList?.appendChild(errEl);
+    }
+
+    processed += 1;
+    const pctAfter = Math.round((processed / groups.length) * 100);
+    if (el.aiReviewProgressPct) el.aiReviewProgressPct.textContent = `${pctAfter}%`;
+    if (el.aiReviewProgressBar) el.aiReviewProgressBar.style.width = `${pctAfter}%`;
+
+    if (processed < groups.length && !state.stopBatchReviewRequested && state.currentBoardId === targetBoardId) {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+
+  const stoppedText = state.stopBatchReviewRequested || state.currentBoardId !== targetBoardId ? " (đã dừng sớm)" : "";
+  if (el.aiReviewProgressText) {
+    el.aiReviewProgressText.textContent = `Đã đọc & nhận xét ${processed}/${groups.length} nhóm${stoppedText}: ${passCount} đạt, ${warnCount} cần bổ sung.`;
+  }
+
+  state.isBatchReviewing = false;
+  state.stopBatchReviewRequested = false;
+  setButtonLoading(el.btnStartAiBatchReview, false);
+  if (el.btnStartAiBatchReviewText) el.btnStartAiBatchReviewText.textContent = "🔄 Nhận xét lại";
+  el.btnStopAiBatchReview?.classList.add("hidden");
+
+  showToast(`📝 AI đã đọc nội dung và nhận xét xong ${processed} nhóm (${passCount} đạt, ${warnCount} cần bổ sung).`, "success");
+}
+
+async function readOtherBoardsForAi({ boardIds = [] } = {}) {
+  if (!state.isAdmin) {
+    throw new Error("Chỉ quản trị viên mới có quyền đọc nội dung các bảng khác.");
+  }
+
+  const allKnownIds = [
+    state.currentBoardId,
+    ...(Array.isArray(state.boardsList) ? state.boardsList.map((b) => b.id) : []),
+    DEFAULT_BOARD_ID
+  ];
+  const uniqueKnown = Array.from(new Set(allKnownIds.filter(Boolean)));
+
+  const targetIds =
+    Array.isArray(boardIds) && boardIds.length > 0
+      ? boardIds.slice(0, 4)
+      : uniqueKnown.slice(0, 4);
+
+  const snapshots = [];
+  for (const id of targetIds) {
+    try {
+      const snap = await fetchBoardSnapshot(id);
+      if (snap && Array.isArray(snap.posts)) {
+        snap.posts = snap.posts.map((p) => ({
+          ...p,
+          authorIsAdmin: Boolean(p.authorIsAdmin || isAdminEmail(p.authorEmail))
+        }));
+        snapshots.push(snap);
+      }
+    } catch (err) {
+      console.error(`Không thể đọc bảng "${id}":`, err);
+    }
+  }
+  return snapshots;
 }
 
 function collectStudentCommentsOnBoard() {

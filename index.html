@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=24" />
+  <link rel="stylesheet" href="./css/style.css?v=25" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -876,10 +876,17 @@
               </span>
             </label>
             <label class="visibility-option">
+              <input type="radio" name="aiReviewScope" value="groups_content" />
+              <span>
+                <strong>📝 Đọc &amp; nhận xét nội dung bài làm từng nhóm (1 nhận xét sâu/nhóm)</strong>
+                <small>AI đọc toàn bộ thẻ hoạt động/báo cáo của mỗi nhóm và viết nhận xét cụ thể, sát nội dung bài làm của từng nhóm.</small>
+              </span>
+            </label>
+            <label class="visibility-option">
               <input type="radio" name="aiReviewScope" value="all" />
               <span>
-                <strong>Kiểm tra toàn bảng (tất cả bài học sinh)</strong>
-                <small>Rà soát toàn bộ bài nộp của các nhóm, phát hiện bài thiếu tệp hoặc thiếu nội dung.</small>
+                <strong>Kiểm tra từng thẻ bài trên toàn bảng (tất cả bài học sinh)</strong>
+                <small>Rà soát chi tiết từng thẻ nộp của các nhóm, phát hiện bài thiếu tệp hoặc thiếu nội dung.</small>
               </span>
             </label>
             <label class="visibility-option">
@@ -965,6 +972,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=24"></script>
+  <script type="module" src="./js/app.js?v=25"></script>
 </body>
 </html>

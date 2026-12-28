@@ -20,6 +20,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -35,7 +36,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=24";
+} from "./config.js?v=25";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -507,14 +508,56 @@ export async function addAiComment(boardId, postId, text, user, aiStatus = "pass
   const safeText = String(text || "").trim().slice(0, 480);
   if (!safeText) return null;
 
-  return addDoc(getCommentsCollectionRef(boardId, postId), {
-    text: safeText,
-    authorUid: user.uid,
-    authorName: "Trợ lý AI của Thầy Lội",
-    isAi: true,
-    aiStatus: aiStatus === "pass" ? "pass" : "needs_revision",
-    createdAt: serverTimestamp()
-  });
+  try {
+    return await addDoc(getCommentsCollectionRef(boardId, postId), {
+      text: safeText,
+      authorUid: user.uid,
+      authorName: "Trợ lý AI của Thầy Lội",
+      isAi: true,
+      aiStatus: aiStatus === "pass" ? "pass" : "needs_revision",
+      createdAt: serverTimestamp()
+    });
+  } catch (err) {
+    // Trên Safari/WebChannel khi gửi nhiều bình luận nhanh, Firestore có thể retry 1 bản ghi đã lưu xong và báo already-exists
+    if (err?.code === "already-exists" || /already exists/i.test(String(err?.message || ""))) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function fetchBoardSnapshot(boardId) {
+  if (!db) throw new Error("Chưa cấu hình Firebase.");
+  const targetId = boardId || DEFAULT_BOARD_ID;
+
+  const [boardSnap, postsSnap] = await Promise.all([
+    getDoc(getBoardDocRef(targetId)),
+    getDocs(getPostsCollectionRef(targetId))
+  ]);
+
+  const settings = boardSnap.exists()
+    ? { ...DEFAULT_BOARD_SETTINGS, ...boardSnap.data() }
+    : { ...DEFAULT_BOARD_SETTINGS };
+
+  const posts = postsSnap.docs
+    .map((item) => ({ id: item.id, ...item.data() }))
+    .sort((a, b) => {
+      const aOrder = typeof a.order === "number" ? a.order : Number.MAX_SAFE_INTEGER;
+      const bOrder = typeof b.order === "number" ? b.order : Number.MAX_SAFE_INTEGER;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      const aTime = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+      const bTime = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+      return aTime - bTime;
+    });
+
+  return {
+    boardId: targetId,
+    title: settings.title || (targetId === DEFAULT_BOARD_ID ? "Bảng mặc định" : targetId),
+    description: settings.description || "",
+    aiPrompt: settings.aiPrompt || "",
+    sections: Array.isArray(settings.sections) ? settings.sections : [],
+    posts
+  };
 }
 
 export async function deleteComment(boardId, postId, commentId) {
