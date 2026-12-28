@@ -28,16 +28,16 @@ import {
   addComment,
   addAiComment,
   deleteComment
-} from "./firebase.js?v=23";
+} from "./firebase.js?v=24";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=23";
+} from "./drive.js?v=24";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=23";
-import { createAiAssistantController, reviewPostWithAi, moderateCommentWithAi } from "./ai.js?v=23";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=24";
+import { createAiAssistantController, reviewPostWithAi, moderateCommentWithAi } from "./ai.js?v=24";
 
 let aiAssistant = null;
 
@@ -232,6 +232,7 @@ const el = {
 
 function buildAiBoardContext() {
   return {
+    boardId: state.currentBoardId,
     title: state.boardSettings.title || "DT Padlet",
     description: state.boardSettings.description || "",
     aiPrompt: state.boardSettings.aiPrompt || "",
@@ -280,20 +281,24 @@ function init() {
     publishPost: async (payload, user) => {
       return createPost(state.currentBoardId, payload, user);
     },
-    onTeacherBoardAction: async ({ post, status, commentText }) => {
+    onTeacherBoardAction: async ({ boardId, post, status, commentText }) => {
+      const targetBoardId = boardId || state.currentBoardId;
       if (!state.isAdmin || !state.user || !post?.id) {
         throw new Error("Chỉ quản trị viên mới có quyền thực hiện thao tác này.");
       }
-      await deleteExistingAiComments(state.currentBoardId, post.id);
+      if (targetBoardId !== state.currentBoardId) {
+        throw new Error("Bảng hiện tại đã thay đổi, hủy thao tác để tránh sửa nhầm bảng.");
+      }
+      await deleteExistingAiComments(targetBoardId, post.id);
       if (status === "pass" || status === "needs_revision") {
-        await savePostAiReview(state.currentBoardId, post.id, {
+        await savePostAiReview(targetBoardId, post.id, {
           status,
           note: commentText.slice(0, 220),
           autoApprove: false
         });
       }
       await addAiComment(
-        state.currentBoardId,
+        targetBoardId,
         post.id,
         commentText,
         state.user,
@@ -301,6 +306,7 @@ function init() {
       );
       showToast(`🤖 Đã cập nhật đánh giá và bình luận cho "${post.title || "nhóm"}"!`, "success");
     },
+    onTeacherBulkBoardAction: runBulkTeacherChatUpdate,
     onTeacherScanDeleteComments: scanAndAutoDeleteOldCommentsForChat,
     showToast
   });
@@ -385,6 +391,11 @@ function switchBoard(boardId) {
 }
 
 function connectToBoard(boardId) {
+  // Dừng ngay mọi tiến trình AI quét hàng loạt của bảng cũ khi chuyển bảng
+  if (state.isBatchReviewing) {
+    state.stopBatchReviewRequested = true;
+  }
+
   if (state.boardSettingsUnsub) {
     state.boardSettingsUnsub();
     state.boardSettingsUnsub = null;
@@ -399,7 +410,9 @@ function connectToBoard(boardId) {
   state.commentUnsubscribers.clear();
   state.commentsByPost.clear();
 
-  state.currentBoardId = boardId || DEFAULT_BOARD_ID;
+  const targetBoardId = boardId || DEFAULT_BOARD_ID;
+  state.currentBoardId = targetBoardId;
+  state.boardSettings = { ...DEFAULT_BOARD_SETTINGS, visibilityMode: "all" };
   state.posts = [];
   state.searchQuery = "";
   el.searchInput.value = "";
@@ -407,9 +420,13 @@ function connectToBoard(boardId) {
   el.emptyBoard.classList.add("hidden");
   el.loadingBoard.classList.remove("hidden");
 
+  // Đồng bộ ngay Trợ lý AI sang đúng boardId mới để tuyệt đối không lẫn phiên chat hay dữ liệu bảng cũ
+  syncAiAssistantState(false);
+
   state.boardSettingsUnsub = subscribeBoardSettings(
-    state.currentBoardId,
+    targetBoardId,
     (settings, exists) => {
+      if (state.currentBoardId !== targetBoardId) return;
       state.boardExists = exists;
       applyBoardSettings(settings);
       updateAuthUI();
@@ -417,20 +434,25 @@ function connectToBoard(boardId) {
       renderBoardsList();
       renderPosts();
     },
-    (err) => showToast("Không thể tải cài đặt bảng: " + getFriendlyError(err), "error")
+    (err) => {
+      if (state.currentBoardId !== targetBoardId) return;
+      showToast("Không thể tải cài đặt bảng: " + getFriendlyError(err), "error");
+    }
   );
 
   state.postsUnsub = subscribePosts(
-    state.currentBoardId,
+    targetBoardId,
     (posts) => {
+      if (state.currentBoardId !== targetBoardId) return;
       el.loadingBoard.classList.add("hidden");
       state.posts = posts;
       syncCommentListeners(posts);
       renderPosts();
     },
     (err) => {
+      if (state.currentBoardId !== targetBoardId) return;
       el.loadingBoard.classList.add("hidden");
-      showToast("Không thể tải danh sách bài đăng: " + getFriendlyError(err), "error")
+      showToast("Không thể tải danh sách bài đăng: " + getFriendlyError(err), "error");
     }
   );
 }
@@ -2497,6 +2519,8 @@ async function runSinglePostAiReview(post, { postComment = true, allowAutoApprov
   if (!state.isAdmin || !state.user || !post) return null;
 
   const prevLabel = triggerBtn ? triggerBtn.textContent : "";
+  const targetBoardId = state.currentBoardId;
+
   if (triggerBtn) {
     triggerBtn.disabled = true;
     triggerBtn.textContent = "⏳";
@@ -2508,6 +2532,10 @@ async function runSinglePostAiReview(post, { postComment = true, allowAutoApprov
       boardContext: buildAiBoardContext()
     });
 
+    if (state.currentBoardId !== targetBoardId) {
+      return { ...result, autoApproved: false, aborted: true };
+    }
+
     const shouldAutoApprove = Boolean(
       allowAutoApprove &&
       result.status === "pass" &&
@@ -2515,15 +2543,15 @@ async function runSinglePostAiReview(post, { postComment = true, allowAutoApprov
       post.approvalStatus === "pending"
     );
 
-    await savePostAiReview(state.currentBoardId, post.id, {
+    await savePostAiReview(targetBoardId, post.id, {
       status: result.status,
       note: result.shortNote,
       autoApprove: shouldAutoApprove
     });
 
     if (postComment) {
-      await deleteExistingAiComments(state.currentBoardId, post.id);
-      await addAiComment(state.currentBoardId, post.id, result.comment, state.user, result.status);
+      await deleteExistingAiComments(targetBoardId, post.id);
+      await addAiComment(targetBoardId, post.id, result.comment, state.user, result.status);
     }
 
     if (triggerBtn) {
@@ -2648,6 +2676,7 @@ async function handleStartAiBatchReview() {
     return;
   }
 
+  const targetBoardId = state.currentBoardId;
   state.isBatchReviewing = true;
   state.stopBatchReviewRequested = false;
 
@@ -2665,7 +2694,7 @@ async function handleStartAiBatchReview() {
   let processed = 0;
 
   for (const post of targets) {
-    if (state.stopBatchReviewRequested) break;
+    if (state.stopBatchReviewRequested || state.currentBoardId !== targetBoardId) break;
 
     const secTitle = sections.find((s) => s.id === post.sectionId)?.title || "";
     const labelPrefix = secTitle ? `[${secTitle}] ` : "";
@@ -2681,6 +2710,7 @@ async function handleStartAiBatchReview() {
         postComment: postComments,
         allowAutoApprove: autoApprove
       });
+      if (res?.aborted || state.currentBoardId !== targetBoardId) break;
 
       const isPass = res?.status === "pass";
       if (isPass) passCount += 1;
@@ -2732,12 +2762,12 @@ async function handleStartAiBatchReview() {
     if (el.aiReviewProgressPct) el.aiReviewProgressPct.textContent = `${pctAfter}%`;
     if (el.aiReviewProgressBar) el.aiReviewProgressBar.style.width = `${pctAfter}%`;
 
-    if (processed < targets.length && !state.stopBatchReviewRequested) {
+    if (processed < targets.length && !state.stopBatchReviewRequested && state.currentBoardId === targetBoardId) {
       await new Promise((r) => setTimeout(r, 500));
     }
   }
 
-  const stoppedText = state.stopBatchReviewRequested ? " (đã dừng sớm)" : "";
+  const stoppedText = state.stopBatchReviewRequested || state.currentBoardId !== targetBoardId ? " (đã dừng sớm)" : "";
   if (el.aiReviewProgressText) {
     el.aiReviewProgressText.textContent = `Hoàn tất ${processed}/${targets.length} bài${stoppedText}: ${passCount} đạt, ${warnCount} cần bổ sung.`;
   }
@@ -2749,6 +2779,93 @@ async function handleStartAiBatchReview() {
   el.btnStopAiBatchReview?.classList.add("hidden");
 
   showToast(`AI đã kiểm tra xong ${processed} bài (${passCount} đạt, ${warnCount} cần bổ sung).`, "success");
+}
+
+function hasExistingAiComment(postId) {
+  const comments = state.commentsByPost.get(postId) || [];
+  return comments.some((c) => Boolean(c.isAi || c.authorName === "Trợ lý AI của Thầy Lội"));
+}
+
+async function runBulkTeacherChatUpdate({ boardId, status = "pass", commentText, scope = "all_groups" }) {
+  const targetBoardId = boardId || state.currentBoardId;
+  if (!state.isAdmin || !state.user) {
+    throw new Error("Chỉ quản trị viên mới có quyền thực hiện thao tác hàng loạt.");
+  }
+  if (targetBoardId !== state.currentBoardId) {
+    throw new Error("Bảng hiện tại đã thay đổi, hủy thao tác để tránh sửa nhầm bảng.");
+  }
+
+  const studentPosts = getStudentPostsForReview();
+  if (studentPosts.length === 0) {
+    return { updatedCount: 0, updatedGroups: [] };
+  }
+
+  let targets = [];
+  if (scope === "warn_only") {
+    targets = studentPosts.filter((p) => p.aiReviewStatus === "needs_revision");
+  } else {
+    const selectedIds = new Set();
+    const sections = getBoardSections();
+
+    // 1. Luôn cập nhật toàn bộ các thẻ đã có đánh giá AI hoặc bình luận AI cũ để thay sạch nhận xét sai
+    for (const p of studentPosts) {
+      if (p.aiReviewStatus === "pass" || p.aiReviewStatus === "needs_revision" || hasExistingAiComment(p.id)) {
+        selectedIds.add(p.id);
+        targets.push(p);
+      }
+    }
+
+    // 2. Với các cột/nhóm có bài học sinh nhưng chưa có thẻ nào được AI nhận xét -> chọn thẻ đại diện đầu tiên của nhóm đó
+    if (sections.length > 0) {
+      for (const sec of sections) {
+        const colStudentPosts = studentPosts.filter((p) => p.sectionId === sec.id);
+        if (colStudentPosts.length === 0) continue;
+        const alreadyHasOne = colStudentPosts.some((p) => selectedIds.has(p.id));
+        if (!alreadyHasOne) {
+          const rep = colStudentPosts[0];
+          selectedIds.add(rep.id);
+          targets.push(rep);
+        }
+      }
+    } else if (targets.length === 0) {
+      targets = [...studentPosts];
+    }
+  }
+
+  if (targets.length === 0) {
+    return { updatedCount: 0, updatedGroups: [] };
+  }
+
+  const sections = getBoardSections();
+  const updatedGroupSet = new Set();
+  let updatedCount = 0;
+  const BATCH_SIZE = 5;
+
+  for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+    if (state.currentBoardId !== targetBoardId) break;
+    const chunk = targets.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      chunk.map(async (post) => {
+        if (state.currentBoardId !== targetBoardId) return;
+        await deleteExistingAiComments(targetBoardId, post.id);
+        await savePostAiReview(targetBoardId, post.id, {
+          status,
+          note: commentText.slice(0, 220),
+          autoApprove: false
+        });
+        await addAiComment(targetBoardId, post.id, commentText, state.user, status);
+        updatedCount += 1;
+        const sec = sections.find((s) => s.id === post.sectionId);
+        if (sec?.title) updatedGroupSet.add(sec.title);
+      })
+    );
+  }
+
+  const updatedGroups = Array.from(updatedGroupSet);
+  if (updatedCount > 0) {
+    showToast(`🤖 AI đã cập nhật hàng loạt ${updatedCount} thẻ trên bảng hiện tại!`, "success");
+  }
+  return { updatedCount, updatedGroups };
 }
 
 function collectStudentCommentsOnBoard() {
@@ -2769,9 +2886,13 @@ function collectStudentCommentsOnBoard() {
   return commentTargets;
 }
 
-async function scanAndAutoDeleteOldCommentsForChat() {
+async function scanAndAutoDeleteOldCommentsForChat({ boardId } = {}) {
+  const targetBoardId = boardId || state.currentBoardId;
   if (!state.isAdmin || !state.user) {
     throw new Error("Chỉ quản trị viên mới có quyền quét và xóa bình luận.");
+  }
+  if (targetBoardId !== state.currentBoardId) {
+    throw new Error("Bảng hiện tại đã thay đổi, hủy quét bình luận để tránh nhầm bảng.");
   }
 
   const commentTargets = collectStudentCommentsOnBoard();
@@ -2780,6 +2901,7 @@ async function scanAndAutoDeleteOldCommentsForChat() {
   let totalScanned = 0;
 
   for (const item of commentTargets) {
+    if (state.currentBoardId !== targetBoardId) break;
     totalScanned += 1;
     try {
       const res = await moderateCommentWithAi({
@@ -2787,8 +2909,9 @@ async function scanAndAutoDeleteOldCommentsForChat() {
         post: item.post,
         boardContext: boardCtx
       });
+      if (state.currentBoardId !== targetBoardId) break;
       if (!res.allowed) {
-        await deleteComment(state.currentBoardId, item.post.id, item.comment.id);
+        await deleteComment(targetBoardId, item.post.id, item.comment.id);
         deletedItems.push({
           authorName: item.comment.authorName || "Học sinh",
           postTitle: item.post.title || "(Không tiêu đề)",
@@ -2800,7 +2923,7 @@ async function scanAndAutoDeleteOldCommentsForChat() {
       console.error("Lỗi quét bình luận cũ:", err);
     }
 
-    if (totalScanned < commentTargets.length) {
+    if (totalScanned < commentTargets.length && state.currentBoardId === targetBoardId) {
       await new Promise((r) => setTimeout(r, 350));
     }
   }
@@ -2823,6 +2946,7 @@ async function runBatchCommentModerationScan() {
     ? Boolean(el.aiReviewAutoDeleteCommentsInput.checked)
     : true;
 
+  const targetBoardId = state.currentBoardId;
   state.isBatchReviewing = true;
   state.stopBatchReviewRequested = false;
 
@@ -2843,7 +2967,7 @@ async function runBatchCommentModerationScan() {
   let processed = 0;
 
   for (const item of commentTargets) {
-    if (state.stopBatchReviewRequested) break;
+    if (state.stopBatchReviewRequested || state.currentBoardId !== targetBoardId) break;
 
     const pctBefore = Math.round((processed / commentTargets.length) * 100);
     if (el.aiReviewProgressText) {
@@ -2858,6 +2982,7 @@ async function runBatchCommentModerationScan() {
         post: item.post,
         boardContext: boardCtx
       });
+      if (state.currentBoardId !== targetBoardId) break;
 
       if (res.allowed) {
         okCount += 1;
@@ -2866,7 +2991,7 @@ async function runBatchCommentModerationScan() {
         let wasDeleted = false;
         if (autoDelete) {
           try {
-            await deleteComment(state.currentBoardId, item.post.id, item.comment.id);
+            await deleteComment(targetBoardId, item.post.id, item.comment.id);
             wasDeleted = true;
             deletedCount += 1;
           } catch (delErr) {
