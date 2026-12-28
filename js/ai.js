@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=21";
+} from "./config.js?v=22";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=21";
+} from "./drive.js?v=22";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -240,20 +240,32 @@ function buildBoardPostsSummary(sections, posts) {
   const safePosts = Array.isArray(posts) ? posts : [];
   const MAX_CHARS = 10000;
 
-  const formatPostLine = (p) => {
+  const getExtTag = (p) => {
+    if (!p.fileName) return "";
+    const ext = (String(p.fileName).split(".").pop() || "").toUpperCase();
+    return ext ? `${ext}` : (p.fileType === "image" ? "Ảnh" : "Tài liệu");
+  };
+
+  const formatPostLine = (p, indexInCol) => {
     const parts = [];
+    const prefix = typeof indexInCol === "number" ? `[Thẻ #${indexInCol + 1}] ` : "";
     const authorTag = p.authorIsAdmin ? `${p.authorName} (Giáo viên)` : p.authorName;
-    parts.push(`"${p.title || "(Không tiêu đề)"}" — Tác giả: ${authorTag}`);
+    parts.push(`${prefix}"${p.title || "(Không tiêu đề)"}" — Tác giả: ${authorTag}`);
     if (p.fileName) {
-      parts.push(`Tệp đính kèm: ${p.fileName} (${p.fileType === "image" ? "ảnh" : "tài liệu"})`);
+      parts.push(`Tệp đính kèm: ${p.fileName} (${p.fileType === "image" ? "Ảnh" : `Tài liệu ${getExtTag(p)}`})`);
     } else if (p.linkUrl) {
       parts.push(`Liên kết: ${p.linkUrl}`);
     } else {
       parts.push("Không có tệp đính kèm");
     }
     if (p.content) {
-      const compactContent = String(p.content).replace(/\s+/g, " ").trim().slice(0, 220);
+      const compactContent = String(p.content).replace(/\s+/g, " ").trim().slice(0, 200);
       parts.push(`Nội dung: ${compactContent}`);
+    }
+    if (p.aiReviewStatus === "pass") {
+      parts.push("AI hiện đánh giá: Đạt");
+    } else if (p.aiReviewStatus === "needs_revision") {
+      parts.push("AI hiện đánh giá: Cần bổ sung");
     }
     if (p.approvalStatus === "pending") {
       parts.push("Trạng thái: Chờ duyệt");
@@ -286,25 +298,63 @@ function buildBoardPostsSummary(sections, posts) {
 
     for (const sec of safeSections) {
       const colPosts = grouped.get(sec.id) || [];
-      lines.push(`- Cột "${sec.title}" (${colPosts.length} bài):`);
+      lines.push(`- Cột "${sec.title}" (id: "${sec.id}", ${colPosts.length} thẻ):`);
       if (colPosts.length === 0) {
         lines.push("  * (Chưa có bài đăng nào)");
       } else {
-        for (const p of colPosts) {
-          lines.push(formatPostLine(p));
-        }
+        colPosts.forEach((p, idx) => {
+          lines.push(formatPostLine(p, idx));
+        });
       }
     }
   } else {
-    for (const p of safePosts) {
-      lines.push(formatPostLine(p));
-    }
+    safePosts.forEach((p, idx) => {
+      lines.push(formatPostLine(p, idx));
+    });
   }
 
   const fullText = lines.join("\n");
   return fullText.length > MAX_CHARS
     ? fullText.slice(0, MAX_CHARS) + "\n...(danh sách bài đăng còn dài, đã rút gọn bớt)"
     : fullText;
+}
+
+/**
+ * Nhận diện định dạng sản phẩm phổ biến mà các nhóm khác trên bảng đang nộp (ví dụ PPTX/PDF/DOCX ở thẻ thứ 2)
+ * để tránh nhầm ảnh chụp nhóm trên thẻ "Tên thành viên" thành sản phẩm nộp bài.
+ */
+function detectBoardProductPattern(allPosts) {
+  const docExtCounts = new Map();
+  let multiCardGroupsWithDoc = 0;
+  const bySection = new Map();
+
+  for (const p of allPosts) {
+    if (p.authorIsAdmin) continue;
+    if (p.sectionId) {
+      if (!bySection.has(p.sectionId)) bySection.set(p.sectionId, []);
+      bySection.get(p.sectionId).push(p);
+    }
+    if (p.fileName && p.fileType === "document") {
+      const ext = (String(p.fileName).split(".").pop() || "").toUpperCase();
+      if (ext) docExtCounts.set(ext, (docExtCounts.get(ext) || 0) + 1);
+    }
+  }
+
+  for (const colPosts of bySection.values()) {
+    if (colPosts.length >= 2 && colPosts.some((p) => p.fileType === "document")) {
+      multiCardGroupsWithDoc += 1;
+    }
+  }
+
+  if (docExtCounts.size === 0) return "";
+  const sortedExts = Array.from(docExtCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([ext, cnt]) => `${ext} (${cnt} bài)`)
+    .join(", ");
+
+  return multiCardGroupsWithDoc > 0
+    ? `Mẫu nộp bài phổ biến của các nhóm khác trên bảng: mỗi nhóm có thẻ danh sách thành viên và thẻ thứ 2 nộp tệp tài liệu sản phẩm (${sortedExts}).`
+    : `Các tệp tài liệu sản phẩm học sinh đang nộp trên bảng: ${sortedExts}.`;
 }
 
 /**
@@ -318,16 +368,30 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
   const targetSection = sections.find((s) => s.id === post.sectionId);
   const sectionLabel = targetSection ? targetSection.title : "(Chưa chia cột)";
 
-  // Lọc các bài khác cùng cột/nhóm để AI thấy đủ bức tranh (ví dụ đã có bài Thành viên + bài Sản phẩm chưa)
-  const siblingPosts = sections.length > 0 && post.sectionId
-    ? allPosts.filter((p) => p.sectionId === post.sectionId && p.id !== post.id)
+  const colPosts = sections.length > 0 && post.sectionId
+    ? allPosts.filter((p) => p.sectionId === post.sectionId)
     : [];
+  const idxInCol = colPosts.findIndex((p) => p.id === post.id);
+  const cardPositionLabel = colPosts.length > 0
+    ? `Thẻ thứ ${idxInCol >= 0 ? idxInCol + 1 : colPosts.length} / tổng ${colPosts.length} thẻ trong cột "${sectionLabel}"`
+    : "Bảng chưa chia cột";
+
+  // Lọc các bài khác cùng cột/nhóm để AI thấy đủ bức tranh (ví dụ đã có bài Thành viên + bài Sản phẩm chưa)
+  const siblingPosts = colPosts.filter((p) => p.id !== post.id);
 
   const siblingSummary = siblingPosts.length > 0
     ? siblingPosts
-        .map((p) => `- "${p.title || "(Không tiêu đề)"}" (${p.authorName || "HS"}${p.fileName ? `, tệp: ${p.fileName}` : ", không tệp"})`)
+        .map((p, i) => {
+          const ext = p.fileName ? (String(p.fileName).split(".").pop() || "").toUpperCase() : "";
+          const fileTag = p.fileName
+            ? `tệp: ${p.fileName} (${p.fileType === "image" ? "Ảnh" : `Tài liệu ${ext}`})`
+            : "không có tệp";
+          return `- "${p.title || "(Không tiêu đề)"}" (${p.authorName || "HS"}, ${fileTag})`;
+        })
         .join("\n")
-    : "(Không có bài nào khác trong cột này)";
+    : "(Không có thẻ nào khác trong cột này)";
+
+  const boardProductPattern = detectBoardProductPattern(allPosts);
 
   // Tìm các bài hướng dẫn của Giáo viên trên bảng để AI nắm thêm tiêu chí
   const teacherCards = allPosts
@@ -362,14 +426,16 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
 
   const reviewInstruction = [
     "[CHẾ ĐỘ KIỂM TRA & DUYỆT BÀI NỘP TỰ ĐỘNG CỦA TRỢ LÝ AI]:",
-    "Nhiệm vụ của bạn là kiểm tra bài đăng dưới đây của học sinh/nhóm, đối chiếu với yêu cầu của bảng, bài hướng dẫn của Giáo viên và hướng dẫn riêng của Thầy Lội.",
+    "Nhiệm vụ của bạn là kiểm tra bài đăng dưới đây của học sinh/nhóm, đối chiếu với yêu cầu của bảng, bài hướng dẫn của Giáo viên, mẫu nộp bài chung của lớp và hướng dẫn riêng của Thầy Lội.",
     teacherCards ? `Các thẻ hướng dẫn do Giáo viên đăng trên bảng:\n${teacherCards}` : "",
-    boardContext.aiPrompt ? `Tiêu chí / hướng dẫn riêng của Thầy Lội:\n${boardContext.aiPrompt}` : "",
+    boardProductPattern ? `Quy cách nộp bài thực tế của lớp:\n${boardProductPattern}` : "",
+    boardContext.aiPrompt ? `Tiêu chí / hướng dẫn riêng của Thầy Lội (ƯU TIÊN TUYỆT ĐỐI):\n${boardContext.aiPrompt}` : "",
     "",
-    "NGUYÊN TẮC ĐÁNH GIÁ:",
-    "- ĐẠT (PASS): Bài nộp rõ ràng, có nội dung hoặc tệp/liên kết hợp lệ đáp ứng yêu cầu bảng (nếu là ảnh/PDF gửi kèm thì nhìn thấy nội dung bài làm phù hợp). Nếu là thẻ chỉ ghi danh sách thành viên nhưng cùng cột nhóm ĐÃ có thẻ nộp sản phẩm (có tệp/nội dung) rồi thì vẫn tính PASS.",
-    "- CẦN BỔ SUNG (NEEDS_REVISION): Bài bị thiếu tệp đính kèm khi tiêu đề/yêu cầu là nộp sản phẩm; hoặc nội dung quá sơ sài/trống; hoặc cột nhóm mới chỉ có thẻ danh sách thành viên mà CHƯA có bài nộp sản phẩm/tệp; hoặc chưa đáp ứng tiêu chí riêng của Thầy Lội.",
-    "- Câu nhận xét trong trường `reply` phải ngắn gọn (1–3 câu, TỐI ĐA 380 ký tự), lịch sự, khích lệ, xưng 'tôi' và nói thẳng với nhóm/học sinh. Nếu CẦN BỔ SUNG phải chỉ rõ thiếu phần nào và nhắc bấm nút ✏️ Sửa bài (hoặc dấu + dưới tên nhóm) để bổ sung.",
+    "NGUYÊN TẮC ĐÁNH GIÁ CHẶT CHẼ:",
+    "- KHÔNG NHẦM ẢNH CHỤP NHÓM THÀNH SẢN PHẨM: Nếu thẻ có tiêu đề kiểu 'Thành viên' / 'Tên thành viên' (kể cả có kèm ảnh chụp các bạn trong nhóm) mà cột nhóm CHƯA có thẻ thứ 2 nộp tệp sản phẩm (như PPTX/PDF/DOCX giống các nhóm khác hoặc theo tiêu chí của Thầy) -> BẮT BUỘC đánh giá CẦN BỔ SUNG (NEEDS_REVISION), nhắc nhóm bấm dấu + dưới cột để bổ sung tệp sản phẩm!",
+    "- ĐẠT (PASS): Thẻ đáp ứng đúng tiêu chí của Thầy và quy cách chung của lớp (ví dụ: thẻ nộp sản phẩm có tệp đúng định dạng như PPTX/PDF/DOCX hoặc ảnh bài làm hợp lệ; hoặc thẻ danh sách thành viên nhưng trong cùng cột nhóm ĐÃ có thẻ thứ 2 nộp tệp sản phẩm đầy đủ).",
+    "- CẦN BỔ SUNG (NEEDS_REVISION): Thiếu tệp sản phẩm hoặc sai định dạng tệp so với tiêu chí của Thầy/lớp (ví dụ chỉ nộp ảnh thay vì PPTX); nội dung sơ sài/trống; hoặc cột nhóm mới chỉ có 1 thẻ danh sách thành viên mà chưa có thẻ sản phẩm.",
+    "- Câu nhận xét trong trường `reply` phải ngắn gọn (1–3 câu, TỐI ĐA 380 ký tự), lịch sự, khích lệ, xưng 'tôi' và nói thẳng với nhóm/học sinh. Nếu CẦN BỔ SUNG phải chỉ rõ thiếu phần nào và nhắc bấm nút ✏️ Sửa bài hoặc dấu + dưới tên nhóm để bổ sung.",
     "- QUAN TRỌNG: Đây là bình luận nhận xét trực tiếp dưới bài ĐÃ ĐĂNG trên bảng, KHÔNG phải khung chat xem trước — TUYỆT ĐỐI KHÔNG nhắc đến 'bản xem trước' hay bấm nút 'Xác nhận nộp bài'!",
     "",
     "BẮT BUỘC TRẢ VỀ ĐÚNG CẤU TRÚC JSON:",
@@ -381,15 +447,17 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
     .filter(Boolean)
     .join("\n");
 
+  const fileExt = post.fileName ? (String(post.fileName).split(".").pop() || "").toUpperCase() : "";
   const targetPostText = [
     "Hãy kiểm tra bài nộp sau của học sinh:",
     `- Cột / Nhóm: ${sectionLabel}`,
+    `- Vị trí thẻ: ${cardPositionLabel}`,
     `- Người đăng: ${post.authorName || "Học sinh"}`,
     `- Tiêu đề: ${post.title || "(Trống)"}`,
     `- Nội dung: ${post.content ? String(post.content).slice(0, 1200) : "(Không có nội dung chữ)"}`,
-    `- Tệp đính kèm: ${post.fileName ? `${post.fileName} (${post.fileType === "image" ? "Ảnh" : "Tài liệu"})` : "(Không có tệp đính kèm)"}`,
+    `- Tệp đính kèm: ${post.fileName ? `${post.fileName} (${post.fileType === "image" ? `Ảnh ${fileExt}` : `Tài liệu ${fileExt}`})` : "(Không có tệp đính kèm)"}`,
     `- Liên kết: ${post.linkUrl || "(Không có)"}`,
-    `- Các bài khác hiện có trong cùng cột "${sectionLabel}":`,
+    `- Các thẻ khác hiện có trong cùng cột "${sectionLabel}":`,
     siblingSummary
   ].join("\n");
 
@@ -547,6 +615,71 @@ export async function moderateCommentWithAi({ commentText, post = {}, boardConte
 }
 
 /**
+ * Tìm chính xác thẻ bài đăng mục tiêu trên bảng khi Thầy Lội ra lệnh sửa đánh giá / nhắn bình luận qua khung chat AI.
+ */
+function findTargetPostForTeacherAction(ctx, aiSub, rawUserText) {
+  const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
+  const allPosts = Array.isArray(ctx.posts) ? ctx.posts : [];
+  const studentPosts = allPosts.filter((p) => !p.authorIsAdmin);
+  if (studentPosts.length === 0) return null;
+
+  const combinedHint = `${aiSub?.groupName || ""} ${rawUserText || ""}`.trim();
+  const normHint = normalizeVi(combinedHint);
+
+  // 1. Xác định cột mục tiêu (ưu tiên sectionId từ AI, sau đó khớp theo tên cột)
+  let targetSec = null;
+  if (aiSub?.sectionId) {
+    targetSec = sections.find((s) => s.id === aiSub.sectionId) || null;
+  }
+  if (!targetSec && aiSub?.groupName) {
+    targetSec = matchSectionByText(aiSub.groupName, sections);
+  }
+  if (!targetSec && rawUserText) {
+    targetSec = matchSectionByText(rawUserText, sections);
+  }
+
+  let candidates = targetSec
+    ? studentPosts.filter((p) => p.sectionId === targetSec.id)
+    : [];
+
+  // 2. Nếu chưa tìm thấy qua cột (hoặc tên nhóm nằm ở tác giả như "Nhóm wibu"), tìm theo tên tác giả / tiêu đề
+  if (candidates.length === 0 && normHint) {
+    const tokens = normHint.split(" ").filter((t) => t.length >= 2);
+    candidates = studentPosts.filter((p) => {
+      const hay = normalizeVi(`${p.authorName || ""} ${p.title || ""}`);
+      if (!hay) return false;
+      const authorNorm = normalizeVi(p.authorName || "");
+      if (authorNorm && normHint.includes(authorNorm)) return true;
+      return tokens.some((tk) => tk.length >= 4 && hay.includes(tk));
+    });
+  }
+
+  if (candidates.length === 0) return null;
+
+  // 3. Nếu cột có nhiều thẻ -> chọn đúng thẻ số 1 / thẻ số 2 nếu Thầy nêu rõ, mặc định chọn thẻ cuối cùng (thẻ sản phẩm / mới nhất)
+  let chosen = candidates[candidates.length - 1];
+  const cardNumMatch = normHint.match(/(?:the|bai)\s*(?:thu|so)?\s*(\d+)/);
+  if (cardNumMatch) {
+    const idx = Number(cardNumMatch[1]) - 1;
+    if (idx >= 0 && idx < candidates.length) {
+      chosen = candidates[idx];
+    }
+  } else if (/(thanh vien|ten thanh vien|the dau)/i.test(normHint)) {
+    const memberCard = candidates.find((p) => /thanh vien/i.test(normalizeVi(p.title || "")));
+    if (memberCard) chosen = memberCard;
+  } else if (/(san pham|pptx|file|tep|the 2)/i.test(normHint)) {
+    const prodCard = candidates.find((p) => p.fileType === "document" || /san pham|cuoi ki|cuoi ky/i.test(normalizeVi(p.title || "")));
+    if (prodCard) chosen = prodCard;
+  }
+
+  const chosenSec = sections.find((s) => s.id === chosen.sectionId);
+  return {
+    post: chosen,
+    sectionTitle: chosenSec ? chosenSec.title : ""
+  };
+}
+
+/**
  * Khởi tạo bộ điều khiển Trợ lý AI nhúng trên DT Padlet.
  */
 export function createAiAssistantController({
@@ -556,6 +689,7 @@ export function createAiAssistantController({
   isBoardLocked,
   ensureGuestLogin,
   publishPost,
+  onTeacherBoardAction,
   showToast
 }) {
   const dom = {
@@ -1092,7 +1226,25 @@ export function createAiAssistantController({
         .map((m) => ({ role: m.role, text: m.text }));
 
       const teacherModePrompt = isTeacher
-        ? "[CHẾ ĐỘ GIÁO VIÊN - THẦY LỘI ĐANG ĐĂNG NHẬP]: Người đang trò chuyện là chính Thầy Lội (Giáo viên / Chủ bảng), KHÔNG phải học sinh. Hãy xưng 'em' và gọi là 'Thầy' một cách lễ phép, ngắn gọn. Hỗ trợ Thầy kiểm tra tiến độ nộp bài trên bảng, soạn bài, tạo câu hỏi, nhận xét hoặc chuẩn bị đăng tài liệu/bài mẫu lên bảng (nếu bảng có nhiều cột và Thầy gửi tệp mà chưa chỉ định cột thì hỏi Thầy muốn đăng vào cột nào)."
+        ? [
+            "[CHẾ ĐỘ GIÁO VIÊN - THẦY LỘI ĐANG ĐĂNG NHẬP]: Người đang trò chuyện là chính Thầy Lội (Giáo viên / Chủ bảng), KHÔNG phải học sinh. Hãy xưng 'em' và gọi là 'Thầy' một cách lễ phép, ngắn gọn.",
+            "Hỗ trợ Thầy kiểm tra tiến độ nộp bài trên bảng, soạn bài, tạo câu hỏi, nhận xét hoặc chuẩn bị đăng tài liệu/bài mẫu lên bảng (nếu bảng có nhiều cột và Thầy gửi tệp mà chưa chỉ định cột thì hỏi Thầy muốn đăng vào cột nào).",
+            !session.pendingSubmission
+              ? [
+                  "QUYỀN THỰC THI TRỰC TIẾP TRÊN BẢNG KHI THẦY RA LỆNH:",
+                  "Nếu Thầy yêu cầu em NHẮN VÀO BÌNH LUẬN của một nhóm/thẻ, hoặc SỬA LẠI ĐÁNH GIÁ AI (chuyển sang Cần bổ sung / Đạt) cho một nhóm hoặc thẻ nào đó trên bảng:",
+                  "- Hãy trả về hành động thực thi trong đối tượng `submission` (KHÔNG chỉ hứa miệng!):",
+                  '  + `submission.ready`: true',
+                  '  + `submission.title`: chính xác "ACTION_COMMENT_WARN" (nếu cần đổi đánh giá sang ⚠️ Cần bổ sung và thay bình luận AI nhắc nhóm), hoặc "ACTION_COMMENT_PASS" (nếu đổi sang 🤖 Đạt và thay bình luận AI khen), hoặc "ACTION_COMMENT_ONLY" (nếu chỉ muốn nhắn bình luận AI mới mà không đổi nhãn).',
+                  '  + `submission.sectionId`: id chính xác của cột/nhóm mục tiêu (lấy từ danh sách cột ở trên).',
+                  '  + `submission.groupName`: tên cột/nhóm hoặc tác giả mục tiêu (nếu Thầy chỉ đích danh thẻ thứ 1 hay thẻ thứ 2 thì ghi rõ ví dụ "Nhóm 8 | thẻ 1" hoặc "Nhóm 6 | thẻ 2").',
+                  '  + `submission.content`: nội dung bình luận tiếng Việt lịch sự, rõ ràng, ngắn gọn (<= 380 ký tự) sẽ được tự động đăng ngay dưới thẻ bài của nhóm (xưng "tôi" với học sinh, nhắc cụ thể điều Thầy dặn).',
+                  "- Nếu Thầy chỉ hỏi thông tin bình thường (không ra lệnh nhắn/sửa bình luận) thì để `submission`: null."
+                ].join("\n")
+              : ""
+          ]
+            .filter(Boolean)
+            .join("\n")
         : "";
       const liveBoardPostsPrompt = buildBoardPostsSummary(ctx.sections || [], ctx.posts || []);
       const effectiveAiPrompt = [teacherModePrompt, liveBoardPostsPrompt, ctx.aiPrompt || ""]
@@ -1115,6 +1267,54 @@ export function createAiAssistantController({
       });
 
       let showGroupPicker = false;
+      let replyText = aiData.reply || (isTeacher ? "Dạ em đã nhận được yêu cầu của Thầy ạ." : "Tôi đã nhận được thông tin của bạn.");
+
+      // Nếu Thầy ra lệnh nhắn bình luận / sửa đánh giá trực tiếp trên thẻ bài của nhóm -> thực thi luôn lên Firestore!
+      const rawActionTitle = String(aiData.submission?.title || "").trim().toUpperCase();
+      const isTeacherBoardAction =
+        isTeacher &&
+        !session.pendingSubmission &&
+        typeof onTeacherBoardAction === "function" &&
+        ["ACTION_COMMENT_WARN", "ACTION_COMMENT_PASS", "ACTION_COMMENT_ONLY"].includes(rawActionTitle);
+
+      if (isTeacherBoardAction) {
+        const aiSub = aiData.submission || {};
+        const commentText = String(aiSub.content || "").trim().slice(0, 480);
+        const targetInfo = findTargetPostForTeacherAction(ctx, aiSub, text);
+
+        if (targetInfo && commentText) {
+          try {
+            const actionStatus =
+              rawActionTitle === "ACTION_COMMENT_WARN"
+                ? "needs_revision"
+                : rawActionTitle === "ACTION_COMMENT_PASS"
+                ? "pass"
+                : null;
+
+            await onTeacherBoardAction({
+              post: targetInfo.post,
+              status: actionStatus,
+              commentText
+            });
+
+            const statusLabel =
+              actionStatus === "needs_revision"
+                ? "⚠️ AI: Cần bổ sung"
+                : actionStatus === "pass"
+                ? "🤖 AI: Đạt"
+                : "Giữ nguyên trạng thái";
+            const colLabel = targetInfo.sectionTitle ? `[${targetInfo.sectionTitle}] ` : "";
+            replyText =
+              `✅ Dạ em đã cập nhật trực tiếp lên thẻ **${colLabel}"${targetInfo.post.title || "(Không tiêu đề)"}"** (${targetInfo.post.authorName || "HS"}) rồi ạ!\n` +
+              `• **Đánh giá:** ${statusLabel} *(đã thay thế bình luận AI cũ nếu có)*\n` +
+              `• **Nội dung đã nhắn:** "${commentText}"`;
+          } catch (actErr) {
+            replyText = `⚠️ Em chưa ghi được bình luận lên thẻ của nhóm: ${actErr.message || "Lỗi không xác định."}`;
+          }
+        } else if (!targetInfo) {
+          replyText = `${replyText}\n\n⚠️ *(Em chưa tìm thấy thẻ bài đăng nào trong cột/nhóm Thầy vừa nêu để gắn bình luận. Nhóm này có thể chưa đăng thẻ nào lên bảng ạ!)*`;
+        }
+      }
 
       if (session.pendingSubmission && session.pendingSubmission.status !== "submitted") {
         const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
@@ -1171,7 +1371,6 @@ export function createAiAssistantController({
         }
       }
 
-      let replyText = aiData.reply || (isTeacher ? "Dạ em đã nhận được yêu cầu của Thầy ạ." : "Tôi đã nhận được thông tin của bạn.");
       if (
         session.pendingSubmission &&
         session.pendingSubmission.status === "asking_group" &&

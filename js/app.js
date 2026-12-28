@@ -28,16 +28,16 @@ import {
   addComment,
   addAiComment,
   deleteComment
-} from "./firebase.js?v=21";
+} from "./firebase.js?v=22";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=21";
+} from "./drive.js?v=22";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=21";
-import { createAiAssistantController, reviewPostWithAi, moderateCommentWithAi } from "./ai.js?v=21";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=22";
+import { createAiAssistantController, reviewPostWithAi, moderateCommentWithAi } from "./ai.js?v=22";
 
 let aiAssistant = null;
 
@@ -249,6 +249,7 @@ function buildAiBoardContext() {
         linkUrl: p.linkUrl || "",
         postType: p.postType || "normal",
         approvalStatus: p.approvalStatus || "approved",
+        aiReviewStatus: p.aiReviewStatus || "",
         grade: typeof p.grade === "number" && !Number.isNaN(p.grade) ? p.grade : null,
         gradeNote: p.gradeNote || ""
       }))
@@ -276,6 +277,27 @@ function init() {
     },
     publishPost: async (payload, user) => {
       return createPost(state.currentBoardId, payload, user);
+    },
+    onTeacherBoardAction: async ({ post, status, commentText }) => {
+      if (!state.isAdmin || !state.user || !post?.id) {
+        throw new Error("Chỉ quản trị viên mới có quyền thực hiện thao tác này.");
+      }
+      await deleteExistingAiComments(state.currentBoardId, post.id);
+      if (status === "pass" || status === "needs_revision") {
+        await savePostAiReview(state.currentBoardId, post.id, {
+          status,
+          note: commentText.slice(0, 220),
+          autoApprove: false
+        });
+      }
+      await addAiComment(
+        state.currentBoardId,
+        post.id,
+        commentText,
+        state.user,
+        status || "needs_revision"
+      );
+      showToast(`🤖 Đã cập nhật đánh giá và bình luận cho "${post.title || "nhóm"}"!`, "success");
     },
     showToast
   });
@@ -2409,6 +2431,21 @@ async function handleSettingsFormSubmit(e) {
 /* ==========================================================================
    Trợ lý AI tự kiểm tra bài nộp, duyệt từng bài & kiểm tra toàn bảng
    ========================================================================== */
+async function deleteExistingAiComments(boardId, postId) {
+  const existing = state.commentsByPost.get(postId) || [];
+  const aiComments = existing.filter(
+    (c) => c.isAi || c.authorName === "Trợ lý AI của Thầy Lội"
+  );
+  for (const c of aiComments) {
+    // Chỉ xóa bình luận AI mà người dùng hiện tại có quyền xóa (Admin xóa được hết; HS xóa được bình luận AI do phiên mình tạo)
+    if (state.isAdmin || (state.user && c.authorUid === state.user.uid)) {
+      try {
+        await deleteComment(boardId, postId, c.id);
+      } catch (_) {}
+    }
+  }
+}
+
 async function triggerAutoAiReviewForStudentPost({ boardId, postId, postData, file, category, user }) {
   if (!postId || !user) return;
   showToast("🤖 Trợ lý AI của Thầy Lội đang kiểm tra bài vừa nộp...", "info");
@@ -2434,6 +2471,7 @@ async function triggerAutoAiReviewForStudentPost({ boardId, postId, postData, fi
       autoApprove: canAutoApprove
     });
 
+    await deleteExistingAiComments(boardId, postId);
     await addAiComment(boardId, postId, result.comment, user, result.status);
 
     if (canAutoApprove) {
@@ -2477,6 +2515,7 @@ async function runSinglePostAiReview(post, { postComment = true, allowAutoApprov
     });
 
     if (postComment) {
+      await deleteExistingAiComments(state.currentBoardId, post.id);
       await addAiComment(state.currentBoardId, post.id, result.comment, state.user, result.status);
     }
 

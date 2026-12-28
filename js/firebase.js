@@ -35,7 +35,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=21";
+} from "./config.js?v=22";
 
 export const DEFAULT_BOARD_ID = "default";
 
