@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=22" />
+  <link rel="stylesheet" href="./css/style.css?v=23" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -672,6 +672,9 @@
               </span>
             </label>
           </div>
+          <div style="margin-bottom:10px;">
+            <button id="btnQuickScanOldComments" class="btn btn-ghost btn-sm" type="button">🧹 Quét &amp; tự động xóa bình luận cũ vi phạm trên bảng này</button>
+          </div>
           <label for="boardAiPromptInput" style="font-size:0.83rem;margin-top:4px;">Tiêu chí duyệt bài &amp; hướng dẫn riêng cho Trợ lý AI (tùy chọn)</label>
           <textarea
             id="boardAiPromptInput"
@@ -882,8 +885,8 @@
             <label class="visibility-option">
               <input type="radio" name="aiReviewScope" value="comments" />
               <span>
-                <strong>🛡️ Quét bình luận học sinh trên toàn bảng</strong>
-                <small>Rà soát mọi bình luận đã đăng, lọc bình luận không lịch sự, chưa chuẩn mực hoặc ngoài luồng để Thầy xóa nhanh.</small>
+                <strong>🛡️ Quét &amp; xóa bình luận cũ của học sinh trên toàn bảng</strong>
+                <small>AI đọc lại tất cả bình luận cũ trước khi bật kiểm duyệt, phát hiện bình luận không lịch sự, chưa chuẩn mực hoặc ngoài luồng để tự động xóa.</small>
               </span>
             </label>
           </div>
@@ -895,7 +898,7 @@
               <input id="aiReviewPostCommentsInput" type="checkbox" checked />
               <span>
                 <strong>💬 Tự động bình luận góp ý / nhắc bổ sung dưới mỗi bài</strong>
-                <small>Ghi nhận xét dưới tên "Trợ lý AI của Thầy Lội" để nhóm biết thiếu gì và sửa ngay.</small>
+                <small>Ghi nhận xét dưới tên "Trợ lý AI của Thầy Lội" để nhóm biết thiếu gì và sửa ngay (áp dụng khi duyệt bài).</small>
               </span>
             </label>
             <label class="settings-toggle-item">
@@ -903,6 +906,13 @@
               <span>
                 <strong>✅ Tự động duyệt các bài AI đánh giá Đạt</strong>
                 <small>Chỉ áp dụng cho bài đang ở trạng thái Chờ duyệt.</small>
+              </span>
+            </label>
+            <label class="settings-toggle-item">
+              <input id="aiReviewAutoDeleteCommentsInput" type="checkbox" checked />
+              <span>
+                <strong>🗑️ Tự động xóa ngay các bình luận cũ vi phạm</strong>
+                <small>Áp dụng khi chọn "Quét &amp; xóa bình luận cũ": AI tự xóa các bình luận không lịch sự, chưa chuẩn mực hoặc ngoài luồng và báo cáo lại cho Thầy.</small>
               </span>
             </label>
           </div>
@@ -955,6 +965,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=22"></script>
+  <script type="module" src="./js/app.js?v=23"></script>
 </body>
 </html>

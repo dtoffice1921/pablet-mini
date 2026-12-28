@@ -28,16 +28,16 @@ import {
   addComment,
   addAiComment,
   deleteComment
-} from "./firebase.js?v=22";
+} from "./firebase.js?v=23";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=22";
+} from "./drive.js?v=23";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=22";
-import { createAiAssistantController, reviewPostWithAi, moderateCommentWithAi } from "./ai.js?v=22";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=23";
+import { createAiAssistantController, reviewPostWithAi, moderateCommentWithAi } from "./ai.js?v=23";
 
 let aiAssistant = null;
 
@@ -180,6 +180,7 @@ const el = {
   boardAiAutoReviewInput: document.getElementById("boardAiAutoReviewInput"),
   boardAiAutoApproveInput: document.getElementById("boardAiAutoApproveInput"),
   boardAiModerateCommentsInput: document.getElementById("boardAiModerateCommentsInput"),
+  btnQuickScanOldComments: document.getElementById("btnQuickScanOldComments"),
   boardAiPromptInput: document.getElementById("boardAiPromptInput"),
   btnSaveSettings: document.getElementById("btnSaveSettings"),
   // Modal AI kiểm tra toàn bảng
@@ -190,6 +191,7 @@ const el = {
   aiReviewEmptyColsBox: document.getElementById("aiReviewEmptyColsBox"),
   aiReviewPostCommentsInput: document.getElementById("aiReviewPostCommentsInput"),
   aiReviewAutoApproveInput: document.getElementById("aiReviewAutoApproveInput"),
+  aiReviewAutoDeleteCommentsInput: document.getElementById("aiReviewAutoDeleteCommentsInput"),
   aiReviewProgressBox: document.getElementById("aiReviewProgressBox"),
   aiReviewProgressText: document.getElementById("aiReviewProgressText"),
   aiReviewProgressPct: document.getElementById("aiReviewProgressPct"),
@@ -299,6 +301,7 @@ function init() {
       );
       showToast(`🤖 Đã cập nhật đánh giá và bình luận cho "${post.title || "nhóm"}"!`, "success");
     },
+    onTeacherScanDeleteComments: scanAndAutoDeleteOldCommentsForChat,
     showToast
   });
 
@@ -455,6 +458,10 @@ function bindEvents() {
   el.btnManageBoards.addEventListener("click", openBoardsModal);
   el.btnStats.addEventListener("click", openStatsModal);
   el.btnAiBatchReview?.addEventListener("click", openAiReviewModal);
+  el.btnQuickScanOldComments?.addEventListener("click", () => {
+    closeModal("settingsModal");
+    openAiReviewModal("comments");
+  });
   el.btnStartAiBatchReview?.addEventListener("click", handleStartAiBatchReview);
   el.btnStopAiBatchReview?.addEventListener("click", () => {
     state.stopBatchReviewRequested = true;
@@ -2550,7 +2557,7 @@ function getStudentPostsForReview() {
   });
 }
 
-function openAiReviewModal() {
+function openAiReviewModal(presetScope = "") {
   if (!state.isAdmin) return;
 
   const studentPosts = getStudentPostsForReview();
@@ -2582,8 +2589,11 @@ function openAiReviewModal() {
     }
   }
 
-  // Mặc định chọn "pending" nếu có bài chờ duyệt, ngược lại chọn "all" (kiểm tra toàn bảng)
-  const defaultScope = pendingPosts.length > 0 ? "pending" : "all";
+  // Chọn phạm vi mặc định (hoặc theo presetScope nếu mở từ nút dọn bình luận cũ)
+  const validPreset = typeof presetScope === "string" && ["pending", "all", "comments"].includes(presetScope)
+    ? presetScope
+    : "";
+  const defaultScope = validPreset || (pendingPosts.length > 0 ? "pending" : "all");
   const scopeRadio = el.aiReviewModal?.querySelector(`input[name="aiReviewScope"][value="${defaultScope}"]`);
   if (scopeRadio) scopeRadio.checked = true;
 
@@ -2592,6 +2602,9 @@ function openAiReviewModal() {
   }
   if (el.aiReviewPostCommentsInput) {
     el.aiReviewPostCommentsInput.checked = true;
+  }
+  if (el.aiReviewAutoDeleteCommentsInput) {
+    el.aiReviewAutoDeleteCommentsInput.checked = true;
   }
 
   if (!state.isBatchReviewing) {
@@ -2738,7 +2751,7 @@ async function handleStartAiBatchReview() {
   showToast(`AI đã kiểm tra xong ${processed} bài (${passCount} đạt, ${warnCount} cần bổ sung).`, "success");
 }
 
-async function runBatchCommentModerationScan() {
+function collectStudentCommentsOnBoard() {
   const commentTargets = [];
   for (const post of state.posts) {
     const comments = state.commentsByPost.get(post.id) || [];
@@ -2753,17 +2766,70 @@ async function runBatchCommentModerationScan() {
       }
     }
   }
+  return commentTargets;
+}
+
+async function scanAndAutoDeleteOldCommentsForChat() {
+  if (!state.isAdmin || !state.user) {
+    throw new Error("Chỉ quản trị viên mới có quyền quét và xóa bình luận.");
+  }
+
+  const commentTargets = collectStudentCommentsOnBoard();
+  const boardCtx = buildAiBoardContext();
+  const deletedItems = [];
+  let totalScanned = 0;
+
+  for (const item of commentTargets) {
+    totalScanned += 1;
+    try {
+      const res = await moderateCommentWithAi({
+        commentText: item.comment.text,
+        post: item.post,
+        boardContext: boardCtx
+      });
+      if (!res.allowed) {
+        await deleteComment(state.currentBoardId, item.post.id, item.comment.id);
+        deletedItems.push({
+          authorName: item.comment.authorName || "Học sinh",
+          postTitle: item.post.title || "(Không tiêu đề)",
+          text: item.comment.text,
+          reason: res.reason
+        });
+      }
+    } catch (err) {
+      console.error("Lỗi quét bình luận cũ:", err);
+    }
+
+    if (totalScanned < commentTargets.length) {
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  }
+
+  if (deletedItems.length > 0) {
+    showToast(`🧹 AI đã tự động xóa ${deletedItems.length} bình luận cũ vi phạm!`, "success");
+  }
+  return { totalScanned, deletedItems };
+}
+
+async function runBatchCommentModerationScan() {
+  const commentTargets = collectStudentCommentsOnBoard();
 
   if (commentTargets.length === 0) {
     showToast("Hiện chưa có bình luận nào của học sinh trên bảng này.", "info");
     return;
   }
 
+  const autoDelete = el.aiReviewAutoDeleteCommentsInput
+    ? Boolean(el.aiReviewAutoDeleteCommentsInput.checked)
+    : true;
+
   state.isBatchReviewing = true;
   state.stopBatchReviewRequested = false;
 
   setButtonLoading(el.btnStartAiBatchReview, true);
-  if (el.btnStartAiBatchReviewText) el.btnStartAiBatchReviewText.textContent = "Đang quét bình luận...";
+  if (el.btnStartAiBatchReviewText) {
+    el.btnStartAiBatchReviewText.textContent = autoDelete ? "Đang quét & xóa..." : "Đang quét bình luận...";
+  }
   el.btnStopAiBatchReview?.classList.remove("hidden");
   if (el.btnStopAiBatchReview) el.btnStopAiBatchReview.disabled = false;
   el.aiReviewProgressBox?.classList.remove("hidden");
@@ -2773,6 +2839,7 @@ async function runBatchCommentModerationScan() {
   const boardCtx = buildAiBoardContext();
   let okCount = 0;
   let flaggedCount = 0;
+  let deletedCount = 0;
   let processed = 0;
 
   for (const item of commentTargets) {
@@ -2780,7 +2847,7 @@ async function runBatchCommentModerationScan() {
 
     const pctBefore = Math.round((processed / commentTargets.length) * 100);
     if (el.aiReviewProgressText) {
-      el.aiReviewProgressText.textContent = `Đang quét bình luận (${processed + 1}/${commentTargets.length})...`;
+      el.aiReviewProgressText.textContent = `Đang đọc bình luận cũ (${processed + 1}/${commentTargets.length})...`;
     }
     if (el.aiReviewProgressPct) el.aiReviewProgressPct.textContent = `${pctBefore}%`;
     if (el.aiReviewProgressBar) el.aiReviewProgressBar.style.width = `${pctBefore}%`;
@@ -2796,20 +2863,35 @@ async function runBatchCommentModerationScan() {
         okCount += 1;
       } else {
         flaggedCount += 1;
+        let wasDeleted = false;
+        if (autoDelete) {
+          try {
+            await deleteComment(state.currentBoardId, item.post.id, item.comment.id);
+            wasDeleted = true;
+            deletedCount += 1;
+          } catch (delErr) {
+            console.error("Không thể tự xóa bình luận cũ:", delErr);
+          }
+        }
+
         const warnEl = document.createElement("div");
         warnEl.className = "ai-review-result-item warn";
         warnEl.innerHTML = `
           <div class="ai-review-result-head">
             <span class="ai-review-result-title">💬 ${escapeHtml(item.comment.authorName || "Học sinh")} (trên bài "${escapeHtml(item.post.title || "")}")</span>
-            <button
-              type="button"
-              class="btn-delete-flagged"
-              data-batch-delete-comment="${escapeAttr(item.comment.id)}"
-              data-batch-post-id="${escapeAttr(item.post.id)}"
-            >🗑️ Xóa bình luận</button>
+            ${
+              wasDeleted
+                ? `<span class="post-ai-badge warn">🗑️ Đã tự động xóa</span>`
+                : `<button
+                    type="button"
+                    class="btn-delete-flagged"
+                    data-batch-delete-comment="${escapeAttr(item.comment.id)}"
+                    data-batch-post-id="${escapeAttr(item.post.id)}"
+                  >🗑️ Xóa bình luận</button>`
+            }
           </div>
           <p class="ai-review-result-note"><strong>Nội dung:</strong> "${escapeHtml(item.comment.text)}"</p>
-          <p class="ai-review-result-note" style="margin-top:3px;color:#b45309;"><strong>Lý do AI gắn cờ:</strong> ${escapeHtml(res.reason)}</p>
+          <p class="ai-review-result-note" style="margin-top:3px;color:#b45309;"><strong>Lý do AI xử lý:</strong> ${escapeHtml(res.reason)}</p>
         `;
         el.aiReviewResultsList?.appendChild(warnEl);
         if (el.aiReviewResultsList) {
@@ -2835,7 +2917,7 @@ async function runBatchCommentModerationScan() {
     if (el.aiReviewProgressBar) el.aiReviewProgressBar.style.width = `${pctAfter}%`;
 
     if (processed < commentTargets.length && !state.stopBatchReviewRequested) {
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 380));
     }
   }
 
@@ -2843,7 +2925,7 @@ async function runBatchCommentModerationScan() {
     el.aiReviewResultsList.innerHTML = `
       <div class="ai-review-result-item pass">
         <div class="ai-review-result-head">
-          <span class="ai-review-result-title">✅ Toàn bộ ${okCount} bình luận học sinh đều lịch sự &amp; đúng trọng tâm!</span>
+          <span class="ai-review-result-title">✅ Toàn bộ ${okCount} bình luận cũ của học sinh đều lịch sự &amp; đúng trọng tâm!</span>
         </div>
       </div>
     `;
@@ -2851,7 +2933,9 @@ async function runBatchCommentModerationScan() {
 
   const stoppedText = state.stopBatchReviewRequested ? " (đã dừng sớm)" : "";
   if (el.aiReviewProgressText) {
-    el.aiReviewProgressText.textContent = `Đã quét ${processed}/${commentTargets.length} bình luận${stoppedText}: ${okCount} phù hợp, ${flaggedCount} cần xóa.`;
+    el.aiReviewProgressText.textContent = autoDelete
+      ? `Đã đọc ${processed}/${commentTargets.length} bình luận cũ${stoppedText}: ${okCount} phù hợp, đã tự xóa ${deletedCount} bình luận vi phạm.`
+      : `Đã đọc ${processed}/${commentTargets.length} bình luận cũ${stoppedText}: ${okCount} phù hợp, ${flaggedCount} cần xóa.`;
   }
 
   state.isBatchReviewing = false;
@@ -2860,7 +2944,12 @@ async function runBatchCommentModerationScan() {
   if (el.btnStartAiBatchReviewText) el.btnStartAiBatchReviewText.textContent = "🔄 Quét lại";
   el.btnStopAiBatchReview?.classList.add("hidden");
 
-  showToast(`AI đã quét ${processed} bình luận (${flaggedCount} bình luận chưa chuẩn mực).`, flaggedCount > 0 ? "warning" : "success");
+  showToast(
+    autoDelete
+      ? `AI đã đọc ${processed} bình luận cũ và tự xóa ${deletedCount} bình luận vi phạm.`
+      : `AI đã quét ${processed} bình luận cũ (${flaggedCount} bình luận chưa chuẩn mực).`,
+    flaggedCount > 0 ? "warning" : "success"
+  );
 }
 
 async function handleAiReviewResultsClick(e) {

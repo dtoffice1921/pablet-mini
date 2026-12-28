@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=22";
+} from "./config.js?v=23";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=22";
+} from "./drive.js?v=23";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -557,7 +557,7 @@ export async function moderateCommentWithAi({ commentText, post = {}, boardConte
     "TIÊU CHÍ CHẶN (BLOCK):",
     "1. Thiếu lịch sự, nói tục, chửi thề, viết tắt/lái từ thô tục (kể cả không dấu, teen code, viết lách luật), xúc phạm, chế giễu, mỉa mai, công kích cá nhân/nhóm.",
     "2. Ngôn từ chưa chuẩn mực môi trường giáo dục, bạo lực, nhạy cảm, kỳ thị.",
-    "3. Ngoài luồng rõ rệt (rủ chơi game, quảng cáo, tán gẫu chuyện riêng không liên quan bài học/bài đăng) hoặc spam gõ bừa vô nghĩa.",
+    "3. Ngoài luồng rõ rệt (rủ chơi game, rủ đi chơi/đá bóng, quảng cáo, tán gẫu chuyện riêng, trêu chọc không liên quan bài học/bài đăng như 'vô đá', 'xàm', 'ảo quá'...) hoặc spam gõ bừa vô nghĩa.",
     "",
     "BẮT BUỘC TRẢ VỀ ĐÚNG CẤU TRÚC JSON:",
     "- Đặt `needsGroup`: false.",
@@ -690,6 +690,7 @@ export function createAiAssistantController({
   ensureGuestLogin,
   publishPost,
   onTeacherBoardAction,
+  onTeacherScanDeleteComments,
   showToast
 }) {
   const dom = {
@@ -1232,14 +1233,16 @@ export function createAiAssistantController({
             !session.pendingSubmission
               ? [
                   "QUYỀN THỰC THI TRỰC TIẾP TRÊN BẢNG KHI THẦY RA LỆNH:",
-                  "Nếu Thầy yêu cầu em NHẮN VÀO BÌNH LUẬN của một nhóm/thẻ, hoặc SỬA LẠI ĐÁNH GIÁ AI (chuyển sang Cần bổ sung / Đạt) cho một nhóm hoặc thẻ nào đó trên bảng:",
+                  "A. Nếu Thầy yêu cầu em NHẮN VÀO BÌNH LUẬN của một nhóm/thẻ, hoặc SỬA LẠI ĐÁNH GIÁ AI (chuyển sang Cần bổ sung / Đạt) cho một nhóm hoặc thẻ nào đó trên bảng:",
                   "- Hãy trả về hành động thực thi trong đối tượng `submission` (KHÔNG chỉ hứa miệng!):",
                   '  + `submission.ready`: true',
                   '  + `submission.title`: chính xác "ACTION_COMMENT_WARN" (nếu cần đổi đánh giá sang ⚠️ Cần bổ sung và thay bình luận AI nhắc nhóm), hoặc "ACTION_COMMENT_PASS" (nếu đổi sang 🤖 Đạt và thay bình luận AI khen), hoặc "ACTION_COMMENT_ONLY" (nếu chỉ muốn nhắn bình luận AI mới mà không đổi nhãn).',
                   '  + `submission.sectionId`: id chính xác của cột/nhóm mục tiêu (lấy từ danh sách cột ở trên).',
                   '  + `submission.groupName`: tên cột/nhóm hoặc tác giả mục tiêu (nếu Thầy chỉ đích danh thẻ thứ 1 hay thẻ thứ 2 thì ghi rõ ví dụ "Nhóm 8 | thẻ 1" hoặc "Nhóm 6 | thẻ 2").',
                   '  + `submission.content`: nội dung bình luận tiếng Việt lịch sự, rõ ràng, ngắn gọn (<= 380 ký tự) sẽ được tự động đăng ngay dưới thẻ bài của nhóm (xưng "tôi" với học sinh, nhắc cụ thể điều Thầy dặn).',
-                  "- Nếu Thầy chỉ hỏi thông tin bình thường (không ra lệnh nhắn/sửa bình luận) thì để `submission`: null."
+                  "B. Nếu Thầy yêu cầu em QUÉT / ĐỌC LẠI CÁC BÌNH LUẬN CŨ CỦA HỌC SINH TRÊN BẢNG VÀ XÓA CÁC BÌNH LUẬN KHÔNG LỊCH SỰ / CHƯA CHUẨN MỰC / NGOÀI LUỒNG:",
+                  '- Đặt `submission`: { "ready": true, "title": "ACTION_SCAN_DELETE_COMMENTS", "content": "", "sectionId": "", "groupName": "" }.',
+                  "- Nếu Thầy chỉ hỏi thông tin bình thường (không ra lệnh nhắn/sửa/xóa bình luận) thì để `submission`: null."
                 ].join("\n")
               : ""
           ]
@@ -1269,8 +1272,37 @@ export function createAiAssistantController({
       let showGroupPicker = false;
       let replyText = aiData.reply || (isTeacher ? "Dạ em đã nhận được yêu cầu của Thầy ạ." : "Tôi đã nhận được thông tin của bạn.");
 
-      // Nếu Thầy ra lệnh nhắn bình luận / sửa đánh giá trực tiếp trên thẻ bài của nhóm -> thực thi luôn lên Firestore!
       const rawActionTitle = String(aiData.submission?.title || "").trim().toUpperCase();
+
+      // Nếu Thầy ra lệnh quét & tự xóa các bình luận cũ vi phạm trên toàn bảng
+      if (
+        isTeacher &&
+        !session.pendingSubmission &&
+        rawActionTitle === "ACTION_SCAN_DELETE_COMMENTS" &&
+        typeof onTeacherScanDeleteComments === "function"
+      ) {
+        try {
+          const report = await onTeacherScanDeleteComments();
+          if (!report || report.totalScanned === 0) {
+            replyText = "Dạ thưa Thầy, hiện trên bảng chưa có bình luận nào của học sinh cần quét ạ.";
+          } else if (report.deletedItems.length === 0) {
+            replyText = `✅ Dạ em đã đọc lại toàn bộ **${report.totalScanned} bình luận cũ** của học sinh trên bảng — tất cả đều lịch sự và đúng trọng tâm, không có bình luận nào bị xóa ạ!`;
+          } else {
+            const listText = report.deletedItems
+              .slice(0, 12)
+              .map((d, i) => `${i + 1}. **${d.authorName}** (bài "${d.postTitle}"): "${d.text}" → ${d.reason}`)
+              .join("\n");
+            replyText =
+              `🧹 Dạ em đã đọc lại **${report.totalScanned} bình luận cũ** của học sinh và **tự động xóa ${report.deletedItems.length} bình luận chưa chuẩn mực / ngoài luồng** rồi ạ:\n\n` +
+              listText +
+              (report.deletedItems.length > 12 ? `\n... và ${report.deletedItems.length - 12} bình luận khác.` : "");
+          }
+        } catch (scanErr) {
+          replyText = `⚠️ Em chưa hoàn tất quét bình luận cũ: ${scanErr.message || "Lỗi không xác định."}`;
+        }
+      }
+
+      // Nếu Thầy ra lệnh nhắn bình luận / sửa đánh giá trực tiếp trên thẻ bài của nhóm -> thực thi luôn lên Firestore!
       const isTeacherBoardAction =
         isTeacher &&
         !session.pendingSubmission &&
