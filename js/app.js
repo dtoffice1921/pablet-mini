@@ -26,16 +26,16 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=16";
+} from "./firebase.js?v=17";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=16";
+} from "./drive.js?v=17";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=16";
-import { createAiAssistantController } from "./ai.js?v=16";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=17";
+import { createAiAssistantController } from "./ai.js?v=17";
 
 let aiAssistant = null;
 

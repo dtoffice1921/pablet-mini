@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=16";
+} from "./config.js?v=17";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=16";
+} from "./drive.js?v=17";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -438,7 +438,7 @@ export function createAiAssistantController({
 
       return `
         <div class="ai-msg ${isUser ? "ai-msg-user" : "ai-msg-bot"}">
-          ${!isUser ? `<div class="ai-msg-avatar" aria-hidden="true">🤖</div>` : ""}
+          ${!isUser ? `<div class="ai-msg-avatar" aria-hidden="true"><img src="./assets/ai-assistant.png" alt="" /></div>` : ""}
           <div class="ai-msg-content">
             ${fileBadge}
             ${msg.text ? `<div class="ai-msg-bubble">${formatAiRichText(msg.text)}</div>` : ""}
@@ -564,7 +564,7 @@ export function createAiAssistantController({
     if (session.isSending) {
       htmlParts.push(`
         <div class="ai-msg ai-msg-bot">
-          <div class="ai-msg-avatar" aria-hidden="true">🤖</div>
+          <div class="ai-msg-avatar" aria-hidden="true"><img src="./assets/ai-assistant.png" alt="" /></div>
           <div class="ai-msg-content">
             <div class="ai-msg-bubble ai-typing-bubble">
               <span class="ai-typing-dot"></span>

@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=16" />
+  <link rel="stylesheet" href="./css/style.css?v=17" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -164,7 +164,7 @@
 
   <!-- Nút nổi mở Trợ lý AI của Thầy Lội -->
   <button id="btnAiChatToggle" class="ai-fab" type="button" title="Chat với Trợ lý AI của Thầy Lội" aria-label="Mở Trợ lý AI">
-    <span class="ai-fab-icon" aria-hidden="true">🤖</span>
+    <img class="ai-fab-avatar" src="./assets/ai-assistant.png" alt="" aria-hidden="true" />
     <span class="ai-fab-label">Trợ lý AI</span>
   </button>
 
@@ -172,7 +172,9 @@
   <aside id="aiChatPanel" class="ai-chat-panel hidden" role="dialog" aria-label="Trợ lý AI của Thầy Lội">
     <div class="ai-chat-header">
       <div class="ai-chat-header-info">
-        <div class="ai-chat-avatar" aria-hidden="true">🤖</div>
+        <div class="ai-chat-avatar" aria-hidden="true">
+          <img src="./assets/ai-assistant.png" alt="" />
+        </div>
         <div class="ai-chat-title-wrap">
           <h2 class="ai-chat-title">Trợ lý AI của Thầy Lội</h2>
           <span id="aiChatBoardBadge" class="ai-chat-subtitle">DT Padlet</span>
@@ -808,6 +810,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=16"></script>
+  <script type="module" src="./js/app.js?v=17"></script>
 </body>
 </html>
