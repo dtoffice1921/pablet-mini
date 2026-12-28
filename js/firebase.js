@@ -35,7 +35,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=19";
+} from "./config.js?v=20";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -197,7 +197,9 @@ export async function createBoard({
   requireApproval = false,
   isFrozen = false,
   aiEnabled = true,
-  aiPrompt = ""
+  aiPrompt = "",
+  aiAutoReview = true,
+  aiAutoApprove = false
 }, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   if (!user) throw new Error("Bạn cần đăng nhập quản trị để tạo bảng.");
@@ -215,6 +217,8 @@ export async function createBoard({
     isFrozen: Boolean(isFrozen),
     aiEnabled: aiEnabled !== false,
     aiPrompt: String(aiPrompt || "").trim().slice(0, 1200),
+    aiAutoReview: aiAutoReview !== false,
+    aiAutoApprove: Boolean(aiAutoApprove),
     ownerUid: user.uid,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
@@ -279,7 +283,9 @@ export async function saveBoardSettings(
     isFrozen = false,
     requireApproval = false,
     aiEnabled = true,
-    aiPrompt = ""
+    aiPrompt = "",
+    aiAutoReview = true,
+    aiAutoApprove = false
   },
   user
 ) {
@@ -294,6 +300,8 @@ export async function saveBoardSettings(
     requireApproval: Boolean(requireApproval),
     aiEnabled: aiEnabled !== false,
     aiPrompt: String(aiPrompt || "").trim().slice(0, 1200),
+    aiAutoReview: aiAutoReview !== false,
+    aiAutoApprove: Boolean(aiAutoApprove),
     updatedAt: serverTimestamp()
   };
   if (user?.uid) {
@@ -419,6 +427,19 @@ export async function approvePost(boardId, postId) {
   });
 }
 
+export async function savePostAiReview(boardId, postId, { status, note = "", autoApprove = false }) {
+  if (!db) throw new Error("Chưa cấu hình Firebase.");
+  const updateFields = {
+    aiReviewStatus: status === "pass" ? "pass" : "needs_revision",
+    aiReviewNote: String(note || "").trim().slice(0, 300),
+    aiReviewedAt: serverTimestamp()
+  };
+  if (autoApprove) {
+    updateFields.approvalStatus = "approved";
+  }
+  await updateDoc(getPostDocRef(boardId, postId), updateFields);
+}
+
 export async function gradePost(boardId, postId, grade, gradeNote = "") {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   await updateDoc(getPostDocRef(boardId, postId), {
@@ -471,6 +492,23 @@ export async function addComment(boardId, postId, text, user) {
     text: text.trim(),
     authorUid: user.uid,
     authorName: user.displayName || user.email || "Thành viên",
+    createdAt: serverTimestamp()
+  });
+}
+
+export async function addAiComment(boardId, postId, text, user, aiStatus = "pass") {
+  if (!db) throw new Error("Chưa cấu hình Firebase.");
+  if (!user) throw new Error("Cần phiên đăng nhập để lưu nhận xét AI.");
+
+  const safeText = String(text || "").trim().slice(0, 480);
+  if (!safeText) return null;
+
+  return addDoc(getCommentsCollectionRef(boardId, postId), {
+    text: safeText,
+    authorUid: user.uid,
+    authorName: "Trợ lý AI của Thầy Lội",
+    isAi: true,
+    aiStatus: aiStatus === "pass" ? "pass" : "needs_revision",
     createdAt: serverTimestamp()
   });
 }

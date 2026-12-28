@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=19" />
+  <link rel="stylesheet" href="./css/style.css?v=20" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -125,6 +125,7 @@
       <div class="toolbar-meta">
         <span id="dragHint" class="drag-hint hidden">Kéo biểu tượng ⋮⋮ trên thẻ để sắp xếp</span>
         <button id="btnAddSection" class="btn btn-ghost btn-sm hidden" type="button" title="Thêm cột / nhóm mới giống Padlet">+ Thêm cột</button>
+        <button id="btnAiBatchReview" class="btn btn-ghost btn-sm hidden" type="button" title="Nhờ Trợ lý AI kiểm tra toàn bảng, duyệt bài và nhắc các nhóm thiếu">🤖 AI kiểm tra toàn bảng</button>
         <button id="btnPrintBoard" class="btn btn-ghost btn-sm hidden" type="button" title="In hoặc xuất toàn bộ bảng ra file PDF">🖨️ In / PDF</button>
         <span id="postCount" class="post-count">0 bài đăng</span>
         <button id="btnNewPostTop" class="btn btn-primary hidden" type="button">
@@ -492,6 +493,20 @@
                   <small>Học sinh có thể hỏi bài trực tiếp và gửi file để trợ lý tạo bản xem trước nộp bài.</small>
                 </span>
               </label>
+              <label class="settings-toggle-item">
+                <input id="newBoardAiAutoReviewInput" type="checkbox" checked />
+                <span>
+                  <strong>🔍 AI tự kiểm tra &amp; nhắc bổ sung khi HS bấm dấu + nộp bài</strong>
+                  <small>Trợ lý tự động kiểm tra bài nộp mới/sửa và để lại bình luận nhắc nhóm nếu còn thiếu.</small>
+                </span>
+              </label>
+              <label class="settings-toggle-item">
+                <input id="newBoardAiAutoApproveInput" type="checkbox" />
+                <span>
+                  <strong>✅ Cho phép AI tự duyệt bài đạt yêu cầu</strong>
+                  <small>Khi bật chế độ Chờ duyệt: bài đạt sẽ tự hiện lên bảng; bài thiếu giữ Chờ duyệt và nhắn nhắc bổ sung.</small>
+                </span>
+              </label>
             </div>
             <textarea
               id="newBoardAiPromptInput"
@@ -628,8 +643,22 @@
                 <small>Hiển thị nút chat Trợ lý AI để học sinh hỏi bài và gửi tệp nộp bài tự động theo đúng nhóm.</small>
               </span>
             </label>
+            <label class="settings-toggle-item">
+              <input id="boardAiAutoReviewInput" type="checkbox" checked />
+              <span>
+                <strong>🔍 AI tự kiểm tra bài khi HS bấm dấu + nộp/sửa bài</strong>
+                <small>Ngay khi học sinh tự nộp bài bằng dấu +, trợ lý tự rà soát theo tiêu chí bảng và nhắn bình luận nhắc nhóm nếu thiếu.</small>
+              </span>
+            </label>
+            <label class="settings-toggle-item">
+              <input id="boardAiAutoApproveInput" type="checkbox" />
+              <span>
+                <strong>✅ Cho phép AI tự duyệt bài đạt yêu cầu</strong>
+                <small>Áp dụng khi bật "Duyệt bài trước khi hiển thị": bài đủ tiêu chí sẽ tự động được duyệt; bài thiếu giữ nguyên Chờ duyệt để nhóm bổ sung.</small>
+              </span>
+            </label>
           </div>
-          <label for="boardAiPromptInput" style="font-size:0.83rem;margin-top:4px;">Hướng dẫn / kiến thức riêng cho Trợ lý AI (tùy chọn)</label>
+          <label for="boardAiPromptInput" style="font-size:0.83rem;margin-top:4px;">Tiêu chí duyệt bài &amp; hướng dẫn riêng cho Trợ lý AI (tùy chọn)</label>
           <textarea
             id="boardAiPromptInput"
             rows="3"
@@ -787,6 +816,101 @@
     </div>
   </div>
 
+  <!-- Hộp thoại Trợ lý AI kiểm tra & duyệt bài toàn bảng (Quản trị viên) -->
+  <div id="aiReviewModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="aiReviewModalTitle">
+    <div class="modal-backdrop" data-close-modal="aiReviewModal"></div>
+    <div class="modal-dialog modal-dialog-lg">
+      <div class="modal-header">
+        <h2 id="aiReviewModalTitle">🤖 AI kiểm tra &amp; duyệt bài toàn bảng</h2>
+        <button class="btn btn-icon" type="button" data-close-modal="aiReviewModal" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="ai-review-kpi-grid">
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Bài chờ duyệt</span>
+            <strong id="aiReviewPendingCount" class="stats-kpi-value">0</strong>
+          </div>
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Tổng bài học sinh</span>
+            <strong id="aiReviewStudentCount" class="stats-kpi-value">0</strong>
+          </div>
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Cột chưa có bài</span>
+            <strong id="aiReviewEmptyColsCount" class="stats-kpi-value">0</strong>
+          </div>
+        </div>
+
+        <div id="aiReviewEmptyColsBox" class="ai-review-alert hidden"></div>
+
+        <div class="form-group">
+          <label>Phạm vi kiểm tra</label>
+          <div class="visibility-options">
+            <label class="visibility-option">
+              <input type="radio" name="aiReviewScope" value="pending" checked />
+              <span>
+                <strong>Chỉ các bài đang Chờ duyệt</strong>
+                <small>Kiểm tra nhanh các bài chưa được duyệt trên bảng.</small>
+              </span>
+            </label>
+            <label class="visibility-option">
+              <input type="radio" name="aiReviewScope" value="all" />
+              <span>
+                <strong>Kiểm tra toàn bảng (tất cả bài học sinh)</strong>
+                <small>Rà soát toàn bộ bài nộp của các nhóm, phát hiện bài thiếu tệp hoặc thiếu nội dung.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="settings-toggle-list">
+            <label class="settings-toggle-item">
+              <input id="aiReviewPostCommentsInput" type="checkbox" checked />
+              <span>
+                <strong>💬 Tự động bình luận góp ý / nhắc bổ sung dưới mỗi bài</strong>
+                <small>Ghi nhận xét dưới tên "Trợ lý AI của Thầy Lội" để nhóm biết thiếu gì và sửa ngay.</small>
+              </span>
+            </label>
+            <label class="settings-toggle-item">
+              <input id="aiReviewAutoApproveInput" type="checkbox" />
+              <span>
+                <strong>✅ Tự động duyệt các bài AI đánh giá Đạt</strong>
+                <small>Chỉ áp dụng cho bài đang ở trạng thái Chờ duyệt.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div id="aiReviewProgressBox" class="ai-review-progress hidden">
+          <div class="ai-review-progress-head">
+            <span id="aiReviewProgressText">Đang chuẩn bị kiểm tra...</span>
+            <strong id="aiReviewProgressPct">0%</strong>
+          </div>
+          <div class="stats-poll-bar-bg">
+            <div id="aiReviewProgressBar" class="stats-poll-bar-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div id="aiReviewResultsList" class="ai-review-results hidden"></div>
+
+        <div class="modal-footer">
+          <button id="btnStopAiBatchReview" class="btn btn-danger-ghost hidden" type="button">Dừng lại</button>
+          <button class="btn btn-ghost" type="button" data-close-modal="aiReviewModal">Đóng</button>
+          <button id="btnStartAiBatchReview" class="btn btn-primary" type="button">
+            <span class="btn-spinner hidden" aria-hidden="true"></span>
+            <span id="btnStartAiBatchReviewText">🚀 Bắt đầu AI kiểm tra</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Hộp thoại xem ảnh phóng to (Lightbox) -->
   <div id="lightboxModal" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Xem ảnh phóng to">
     <div class="lightbox-backdrop" data-close-modal="lightboxModal"></div>
@@ -810,6 +934,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=19"></script>
+  <script type="module" src="./js/app.js?v=20"></script>
 </body>
 </html>

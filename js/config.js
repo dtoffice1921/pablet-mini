@@ -55,7 +55,9 @@ export const DEFAULT_BOARD_SETTINGS = {
   description: "Bảng tương tác trực tuyến chia sẻ ý tưởng, hình ảnh và tài liệu học tập theo thời gian thực.",
   background: "slate",
   aiEnabled: true,
-  aiPrompt: ""
+  aiPrompt: "",
+  aiAutoReview: true,
+  aiAutoApprove: false
 };
 
 /**

@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=19";
+} from "./config.js?v=20";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=19";
+} from "./drive.js?v=20";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -305,6 +305,133 @@ function buildBoardPostsSummary(sections, posts) {
   return fullText.length > MAX_CHARS
     ? fullText.slice(0, MAX_CHARS) + "\n...(danh sách bài đăng còn dài, đã rút gọn bớt)"
     : fullText;
+}
+
+/**
+ * Dùng Trợ lý AI kiểm tra một bài đăng cụ thể của học sinh (khi HS bấm '+' nộp/sửa bài
+ * hoặc khi Giáo viên bấm duyệt đơn lẻ / kiểm tra toàn bảng).
+ * Trả về: { status: "pass" | "needs_revision", comment: string, shortNote: string }
+ */
+export async function reviewPostWithAi({ post, file = null, category = "", boardContext = {} }) {
+  const sections = Array.isArray(boardContext.sections) ? boardContext.sections : [];
+  const allPosts = Array.isArray(boardContext.posts) ? boardContext.posts : [];
+  const targetSection = sections.find((s) => s.id === post.sectionId);
+  const sectionLabel = targetSection ? targetSection.title : "(Chưa chia cột)";
+
+  // Lọc các bài khác cùng cột/nhóm để AI thấy đủ bức tranh (ví dụ đã có bài Thành viên + bài Sản phẩm chưa)
+  const siblingPosts = sections.length > 0 && post.sectionId
+    ? allPosts.filter((p) => p.sectionId === post.sectionId && p.id !== post.id)
+    : [];
+
+  const siblingSummary = siblingPosts.length > 0
+    ? siblingPosts
+        .map((p) => `- "${p.title || "(Không tiêu đề)"}" (${p.authorName || "HS"}${p.fileName ? `, tệp: ${p.fileName}` : ", không tệp"})`)
+        .join("\n")
+    : "(Không có bài nào khác trong cột này)";
+
+  // Tìm các bài hướng dẫn của Giáo viên trên bảng để AI nắm thêm tiêu chí
+  const teacherCards = allPosts
+    .filter((p) => p.authorIsAdmin)
+    .slice(0, 5)
+    .map((p) => `- "${p.title}": ${String(p.content || "").slice(0, 180)}${p.fileName ? ` [Tệp: ${p.fileName}]` : ""}`)
+    .join("\n");
+
+  let aiAttachment = null;
+  let pendingFileMeta = null;
+  if (file) {
+    try {
+      const prepared = await prepareAttachmentForAi(file, category || (file.type?.startsWith("image/") ? "image" : "document"));
+      aiAttachment = prepared.attachment;
+      pendingFileMeta = prepared.pendingFileMeta;
+    } catch (_) {
+      pendingFileMeta = {
+        fileName: file.name,
+        fileType: category || "document",
+        sizeText: formatFileSize(file.size),
+        canInspectContent: false
+      };
+    }
+  } else if (post.fileName) {
+    pendingFileMeta = {
+      fileName: post.fileName,
+      fileType: post.fileType || "document",
+      sizeText: "",
+      canInspectContent: false
+    };
+  }
+
+  const reviewInstruction = [
+    "[CHẾ ĐỘ KIỂM TRA & DUYỆT BÀI NỘP TỰ ĐỘNG CỦA TRỢ LÝ AI]:",
+    "Nhiệm vụ của bạn là kiểm tra bài đăng dưới đây của học sinh/nhóm, đối chiếu với yêu cầu của bảng, bài hướng dẫn của Giáo viên và hướng dẫn riêng của Thầy Lội.",
+    teacherCards ? `Các thẻ hướng dẫn do Giáo viên đăng trên bảng:\n${teacherCards}` : "",
+    boardContext.aiPrompt ? `Tiêu chí / hướng dẫn riêng của Thầy Lội:\n${boardContext.aiPrompt}` : "",
+    "",
+    "NGUYÊN TẮC ĐÁNH GIÁ:",
+    "- ĐẠT (PASS): Bài nộp rõ ràng, có nội dung hoặc tệp/liên kết hợp lệ đáp ứng yêu cầu bảng (nếu là ảnh/PDF gửi kèm thì nhìn thấy nội dung bài làm phù hợp). Nếu là thẻ chỉ ghi danh sách thành viên nhưng cùng cột nhóm ĐÃ có thẻ nộp sản phẩm (có tệp/nội dung) rồi thì vẫn tính PASS.",
+    "- CẦN BỔ SUNG (NEEDS_REVISION): Bài bị thiếu tệp đính kèm khi tiêu đề/yêu cầu là nộp sản phẩm; hoặc nội dung quá sơ sài/trống; hoặc cột nhóm mới chỉ có thẻ danh sách thành viên mà CHƯA có bài nộp sản phẩm/tệp; hoặc chưa đáp ứng tiêu chí riêng của Thầy Lội.",
+    "- Câu nhận xét trong trường `reply` phải ngắn gọn (1–3 câu, TỐI ĐA 380 ký tự), lịch sự, khích lệ, xưng 'tôi' và nói thẳng với nhóm/học sinh. Nếu CẦN BỔ SUNG phải chỉ rõ thiếu phần nào và nhắc bấm nút ✏️ Sửa bài (hoặc dấu + dưới tên nhóm) để bổ sung.",
+    "- QUAN TRỌNG: Đây là bình luận nhận xét trực tiếp dưới bài ĐÃ ĐĂNG trên bảng, KHÔNG phải khung chat xem trước — TUYỆT ĐỐI KHÔNG nhắc đến 'bản xem trước' hay bấm nút 'Xác nhận nộp bài'!",
+    "",
+    "BẮT BUỘC TRẢ VỀ ĐÚNG CẤU TRÚC JSON:",
+    '- Đặt `needsGroup`: false.',
+    '- Đặt `submission.ready`: true nếu ĐẠT, false nếu CẦN BỔ SUNG.',
+    '- Đặt `submission.title`: chính xác chuỗi "PASS" nếu ĐẠT, hoặc "NEEDS_REVISION" nếu CẦN BỔ SUNG.',
+    '- Đặt `submission.content`: lý do ngắn gọn 1 dòng (tối đa 120 ký tự).'
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const targetPostText = [
+    "Hãy kiểm tra bài nộp sau của học sinh:",
+    `- Cột / Nhóm: ${sectionLabel}`,
+    `- Người đăng: ${post.authorName || "Học sinh"}`,
+    `- Tiêu đề: ${post.title || "(Trống)"}`,
+    `- Nội dung: ${post.content ? String(post.content).slice(0, 1200) : "(Không có nội dung chữ)"}`,
+    `- Tệp đính kèm: ${post.fileName ? `${post.fileName} (${post.fileType === "image" ? "Ảnh" : "Tài liệu"})` : "(Không có tệp đính kèm)"}`,
+    `- Liên kết: ${post.linkUrl || "(Không có)"}`,
+    `- Các bài khác hiện có trong cùng cột "${sectionLabel}":`,
+    siblingSummary
+  ].join("\n");
+
+  const aiData = await requestAiChat({
+    message: targetPostText,
+    messages: [],
+    boardContext: {
+      title: boardContext.title || "DT Padlet",
+      description: boardContext.description || "",
+      aiPrompt: reviewInstruction,
+      userName: post.authorName || "Học sinh",
+      sections
+    },
+    attachment: aiAttachment,
+    pendingFileMeta
+  });
+
+  const verdictToken = String(aiData.submission?.title || "").trim().toUpperCase();
+  let isPass;
+  if (verdictToken === "PASS") {
+    isPass = true;
+  } else if (verdictToken === "NEEDS_REVISION") {
+    isPass = false;
+  } else if (aiData.submission && typeof aiData.submission.ready === "boolean") {
+    isPass = aiData.submission.ready;
+  } else {
+    // Dự phòng kiểm tra theo nội dung nhận xét
+    isPass = !/(thiếu|bổ sung|chưa có tệp|chưa nộp|cần thêm|chưa đầy đủ)/i.test(aiData.reply || "");
+  }
+
+  const comment = String(aiData.reply || "").trim().slice(0, 480) ||
+    (isPass
+      ? "Bài nộp của nhóm đã đầy đủ yêu cầu. Làm tốt lắm!"
+      : "Bài nộp có vẻ còn thiếu thông tin hoặc tệp sản phẩm. Các bạn bấm ✏️ Sửa bài để bổ sung nhé!");
+
+  const shortNote = String(aiData.submission?.content || comment).trim().slice(0, 220);
+
+  return {
+    status: isPass ? "pass" : "needs_revision",
+    comment,
+    shortNote
+  };
 }
 
 /**

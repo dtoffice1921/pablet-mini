@@ -19,23 +19,25 @@ import {
   createPost,
   updatePost,
   approvePost,
+  savePostAiReview,
   gradePost,
   updatePostPoll,
   deletePost,
   togglePostLike,
   subscribeComments,
   addComment,
+  addAiComment,
   deleteComment
-} from "./firebase.js?v=19";
+} from "./firebase.js?v=20";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=19";
+} from "./drive.js?v=20";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=19";
-import { createAiAssistantController } from "./ai.js?v=19";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=20";
+import { createAiAssistantController, reviewPostWithAi } from "./ai.js?v=20";
 
 let aiAssistant = null;
 
@@ -72,7 +74,9 @@ const state = {
     fileType: "none"
   },
   pendingGuestAction: null,
-  isSubmitting: false
+  isSubmitting: false,
+  isBatchReviewing: false,
+  stopBatchReviewRequested: false
 };
 
 /* ==========================================================================
@@ -97,6 +101,7 @@ const el = {
   searchInput: document.getElementById("searchInput"),
   dragHint: document.getElementById("dragHint"),
   btnAddSection: document.getElementById("btnAddSection"),
+  btnAiBatchReview: document.getElementById("btnAiBatchReview"),
   btnPrintBoard: document.getElementById("btnPrintBoard"),
   postCount: document.getElementById("postCount"),
   btnNewPostTop: document.getElementById("btnNewPostTop"),
@@ -149,6 +154,8 @@ const el = {
   newBoardTitleInput: document.getElementById("newBoardTitleInput"),
   newBoardDescInput: document.getElementById("newBoardDescInput"),
   newBoardAiEnabledInput: document.getElementById("newBoardAiEnabledInput"),
+  newBoardAiAutoReviewInput: document.getElementById("newBoardAiAutoReviewInput"),
+  newBoardAiAutoApproveInput: document.getElementById("newBoardAiAutoApproveInput"),
   newBoardAiPromptInput: document.getElementById("newBoardAiPromptInput"),
   newBoardBgPicker: document.getElementById("newBoardBgPicker"),
   btnCancelCreateBoard: document.getElementById("btnCancelCreateBoard"),
@@ -169,8 +176,26 @@ const el = {
   boardFrozenInput: document.getElementById("boardFrozenInput"),
   boardApprovalInput: document.getElementById("boardApprovalInput"),
   boardAiEnabledInput: document.getElementById("boardAiEnabledInput"),
+  boardAiAutoReviewInput: document.getElementById("boardAiAutoReviewInput"),
+  boardAiAutoApproveInput: document.getElementById("boardAiAutoApproveInput"),
   boardAiPromptInput: document.getElementById("boardAiPromptInput"),
   btnSaveSettings: document.getElementById("btnSaveSettings"),
+  // Modal AI kiểm tra toàn bảng
+  aiReviewModal: document.getElementById("aiReviewModal"),
+  aiReviewPendingCount: document.getElementById("aiReviewPendingCount"),
+  aiReviewStudentCount: document.getElementById("aiReviewStudentCount"),
+  aiReviewEmptyColsCount: document.getElementById("aiReviewEmptyColsCount"),
+  aiReviewEmptyColsBox: document.getElementById("aiReviewEmptyColsBox"),
+  aiReviewPostCommentsInput: document.getElementById("aiReviewPostCommentsInput"),
+  aiReviewAutoApproveInput: document.getElementById("aiReviewAutoApproveInput"),
+  aiReviewProgressBox: document.getElementById("aiReviewProgressBox"),
+  aiReviewProgressText: document.getElementById("aiReviewProgressText"),
+  aiReviewProgressPct: document.getElementById("aiReviewProgressPct"),
+  aiReviewProgressBar: document.getElementById("aiReviewProgressBar"),
+  aiReviewResultsList: document.getElementById("aiReviewResultsList"),
+  btnStartAiBatchReview: document.getElementById("btnStartAiBatchReview"),
+  btnStartAiBatchReviewText: document.getElementById("btnStartAiBatchReviewText"),
+  btnStopAiBatchReview: document.getElementById("btnStopAiBatchReview"),
   // Modal Chấm điểm
   gradeModal: document.getElementById("gradeModal"),
   gradeForm: document.getElementById("gradeForm"),
@@ -201,6 +226,33 @@ const el = {
   toastContainer: document.getElementById("toastContainer")
 };
 
+function buildAiBoardContext() {
+  return {
+    title: state.boardSettings.title || "DT Padlet",
+    description: state.boardSettings.description || "",
+    aiPrompt: state.boardSettings.aiPrompt || "",
+    requireApproval: Boolean(state.boardSettings.requireApproval),
+    sections: getBoardSections(),
+    posts: state.posts
+      .filter((p) => isPostVisibleToCurrentUser(p))
+      .map((p) => ({
+        id: p.id,
+        sectionId: p.sectionId || "",
+        title: p.title || "",
+        content: p.content || "",
+        authorName: p.authorName || "Thành viên",
+        authorIsAdmin: Boolean(p.authorIsAdmin || isAdminEmail(p.authorEmail)),
+        fileName: p.fileName || "",
+        fileType: p.fileType || "none",
+        linkUrl: p.linkUrl || "",
+        postType: p.postType || "normal",
+        approvalStatus: p.approvalStatus || "approved",
+        grade: typeof p.grade === "number" && !Number.isNaN(p.grade) ? p.grade : null,
+        gradeNote: p.gradeNote || ""
+      }))
+  };
+}
+
 /* ==========================================================================
    Khởi chạy ứng dụng
    ========================================================================== */
@@ -208,30 +260,7 @@ function init() {
   bindEvents();
 
   aiAssistant = createAiAssistantController({
-    getBoardContext: () => ({
-      title: state.boardSettings.title || "DT Padlet",
-      description: state.boardSettings.description || "",
-      aiPrompt: state.boardSettings.aiPrompt || "",
-      requireApproval: Boolean(state.boardSettings.requireApproval),
-      sections: getBoardSections(),
-      posts: state.posts
-        .filter((p) => isPostVisibleToCurrentUser(p))
-        .map((p) => ({
-          id: p.id,
-          sectionId: p.sectionId || "",
-          title: p.title || "",
-          content: p.content || "",
-          authorName: p.authorName || "Thành viên",
-          authorIsAdmin: Boolean(p.authorIsAdmin),
-          fileName: p.fileName || "",
-          fileType: p.fileType || "none",
-          linkUrl: p.linkUrl || "",
-          postType: p.postType || "normal",
-          approvalStatus: p.approvalStatus || "approved",
-          grade: typeof p.grade === "number" && !Number.isNaN(p.grade) ? p.grade : null,
-          gradeNote: p.gradeNote || ""
-        }))
-    }),
+    getBoardContext: buildAiBoardContext,
     getCurrentUser: () => state.user,
     isAdminUser: () => state.isAdmin,
     isBoardLocked: () => isBoardLockedForCurrentUser(),
@@ -401,6 +430,13 @@ function bindEvents() {
   });
   el.btnManageBoards.addEventListener("click", openBoardsModal);
   el.btnStats.addEventListener("click", openStatsModal);
+  el.btnAiBatchReview?.addEventListener("click", openAiReviewModal);
+  el.btnStartAiBatchReview?.addEventListener("click", handleStartAiBatchReview);
+  el.btnStopAiBatchReview?.addEventListener("click", () => {
+    state.stopBatchReviewRequested = true;
+    if (el.btnStopAiBatchReview) el.btnStopAiBatchReview.disabled = true;
+  });
+  el.aiReviewResultsList?.addEventListener("click", handleAiReviewResultsClick);
   el.btnPrintBoard?.addEventListener("click", () => window.print());
   el.btnPrintFromStats?.addEventListener("click", () => {
     closeModal("statsModal");
@@ -502,6 +538,9 @@ function bindEvents() {
         closeModal("boardsModal");
         closeModal("shareModal");
         closeModal("statsModal");
+      }
+      if (!state.isBatchReviewing) {
+        closeModal("aiReviewModal");
       }
     }
   });
@@ -674,6 +713,7 @@ function updateAuthUI() {
   el.btnBoardSettings.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
   el.dragHint.classList.toggle("hidden", !(state.isAdmin && state.posts.length > 1));
   el.btnAddSection.classList.toggle("hidden", !state.boardExists || locked);
+  el.btnAiBatchReview?.classList.toggle("hidden", !(state.isAdmin && state.boardExists && state.boardSettings.aiEnabled !== false));
   el.btnPrintBoard?.classList.toggle("hidden", !(state.isAdmin && state.boardExists));
 
   if (loggedIn) {
@@ -880,6 +920,8 @@ async function handleCreateBoardSubmit(e) {
   const visibilityInput = el.createBoardForm.querySelector('input[name="newBoardVisibility"]:checked');
   const visibilityMode = visibilityInput ? visibilityInput.value : "all";
   const aiEnabled = el.newBoardAiEnabledInput ? el.newBoardAiEnabledInput.checked : true;
+  const aiAutoReview = el.newBoardAiAutoReviewInput ? el.newBoardAiAutoReviewInput.checked : true;
+  const aiAutoApprove = el.newBoardAiAutoApproveInput ? el.newBoardAiAutoApproveInput.checked : false;
   const aiPrompt = el.newBoardAiPromptInput ? el.newBoardAiPromptInput.value.trim() : "";
 
   if (!title) {
@@ -893,12 +935,23 @@ async function handleCreateBoardSubmit(e) {
     spinner.classList.remove("hidden");
 
     const newBoardId = await createBoard(
-      { title, description, background: state.selectedNewBoardBg, visibilityMode, aiEnabled, aiPrompt },
+      {
+        title,
+        description,
+        background: state.selectedNewBoardBg,
+        visibilityMode,
+        aiEnabled,
+        aiAutoReview,
+        aiAutoApprove,
+        aiPrompt
+      },
       state.user
     );
 
     el.createBoardForm.reset();
     if (el.newBoardAiEnabledInput) el.newBoardAiEnabledInput.checked = true;
+    if (el.newBoardAiAutoReviewInput) el.newBoardAiAutoReviewInput.checked = true;
+    if (el.newBoardAiAutoApproveInput) el.newBoardAiAutoApproveInput.checked = false;
     el.createBoardForm.classList.add("hidden");
     selectNewBoardBg("slate");
     showToast(`Đã tạo bảng "${title}"!`, "success");
@@ -945,6 +998,8 @@ async function handleBoardsListClick(e) {
           requireApproval: Boolean(sourceBoard.requireApproval),
           isFrozen: false,
           aiEnabled: sourceBoard.aiEnabled !== false,
+          aiAutoReview: sourceBoard.aiAutoReview !== false,
+          aiAutoApprove: Boolean(sourceBoard.aiAutoApprove),
           aiPrompt: sourceBoard.aiPrompt || ""
         },
         state.user
@@ -1478,6 +1533,11 @@ function renderPostCardHTML(post) {
       statusBadges.push(`<button class="btn-approve-post" type="button" data-action="approve-post" data-id="${escapeAttr(post.id)}">✓ Duyệt bài</button>`);
     }
   }
+  if (post.aiReviewStatus === "pass") {
+    statusBadges.push(`<span class="post-ai-badge pass" title="${escapeAttr(post.aiReviewNote || "Trợ lý AI đánh giá đạt yêu cầu")}">🤖 AI: Đạt</span>`);
+  } else if (post.aiReviewStatus === "needs_revision") {
+    statusBadges.push(`<span class="post-ai-badge warn" title="${escapeAttr(post.aiReviewNote || "Trợ lý AI nhắc cần bổ sung")}">⚠️ AI: Cần bổ sung</span>`);
+  }
   if (hasGrade) {
     statusBadges.push(`<span class="post-grade-badge">⭐ Điểm: ${post.grade}/10</span>`);
   }
@@ -1535,9 +1595,13 @@ function renderPostCardHTML(post) {
   }
 
   const canGrade = !state.isDemoMode && state.isAdmin;
-  const actionsHTML = (canEdit || canDelete || canGrade)
+  const isPostByAdmin = Boolean(post.authorIsAdmin || isAdminEmail(post.authorEmail));
+  const canAiReview = !state.isDemoMode && state.isAdmin && state.boardSettings.aiEnabled !== false && !isPostByAdmin && post.postType !== "poll";
+  const actionsHTML = (canEdit || canDelete || canGrade || canAiReview)
     ? `
       <div class="post-card-actions">
+        ${canAiReview ? `
+          <button class="post-action-btn" type="button" data-action="ai-review" data-id="${escapeAttr(post.id)}" title="Nhờ Trợ lý AI kiểm tra & nhận xét bài này" aria-label="AI duyệt bài">🤖</button>` : ""}
         ${canGrade ? `
           <button class="post-action-btn" type="button" data-action="grade" data-id="${escapeAttr(post.id)}" title="Chấm điểm bài đăng" aria-label="Chấm điểm">⭐</button>` : ""}
         ${canEdit ? `
@@ -1629,10 +1693,15 @@ function renderCommentsListHTML(postId, comments) {
       const canDeleteComment = !state.isDemoMode && Boolean(
         state.user && (c.authorUid === state.user.uid || state.isAdmin)
       );
+      const isAiComment = Boolean(c.isAi || c.authorName === "Trợ lý AI của Thầy Lội");
+      const aiWarnClass = isAiComment && c.aiStatus === "needs_revision" ? "is-ai-warn" : "";
+      const aiAvatarHTML = isAiComment
+        ? `<img class="comment-ai-avatar" src="./assets/ai-assistant.png" alt="" />`
+        : "";
       return `
-        <div class="comment-item">
+        <div class="comment-item ${isAiComment ? "is-ai-comment" : ""} ${aiWarnClass}">
           <div class="comment-body">
-            <span class="comment-author">${escapeHtml(c.authorName || "Thành viên")}:</span>
+            <span class="comment-author">${aiAvatarHTML}${escapeHtml(c.authorName || "Thành viên")}:</span>
             <span class="comment-text">${escapeHtml(c.text || "")}</span>
           </div>
           ${canDeleteComment ? `
@@ -1694,6 +1763,19 @@ async function handleGridClick(e) {
       showToast("Đã duyệt bài đăng!", "success");
     } catch (err) {
       showToast("Không thể duyệt bài: " + getFriendlyError(err), "error");
+    }
+    return;
+  }
+
+  if (action === "ai-review") {
+    if (!state.isAdmin) return;
+    const post = state.posts.find((p) => p.id === postId);
+    if (post) {
+      await runSinglePostAiReview(post, {
+        postComment: true,
+        allowAutoApprove: Boolean(state.boardSettings.requireApproval && state.boardSettings.aiAutoApprove),
+        triggerBtn: actionBtn
+      });
     }
     return;
   }
@@ -2047,13 +2129,14 @@ async function handlePostFormSubmit(e) {
     };
   }
 
-  setPostSubmitting(true, state.pendingFile ? "Đang tải tệp lên Drive..." : "Đang lưu bài...");
+  const submittedFile = state.pendingFile;
+  setPostSubmitting(true, submittedFile ? "Đang tải tệp lên Drive..." : "Đang lưu bài...");
 
   try {
     let attachment = { ...state.existingAttachment };
 
-    if (state.pendingFile) {
-      attachment = await uploadFileToDrive(state.pendingFile);
+    if (submittedFile) {
+      attachment = await uploadFileToDrive(submittedFile);
     }
 
     const selectedSec = el.postSectionGroup.classList.contains("hidden")
@@ -2074,15 +2157,53 @@ async function handlePostFormSubmit(e) {
       poll: pollPayload
     };
 
+    let savedPostId = editingId;
     if (editingId) {
       await updatePost(state.currentBoardId, editingId, payload);
       showToast("Đã cập nhật!", "success");
     } else {
-      await createPost(state.currentBoardId, payload, state.user);
+      const createdRef = await createPost(state.currentBoardId, payload, state.user);
+      savedPostId = createdRef?.id || "";
       showToast("Đã đăng lên bảng thành công!", "success");
     }
 
     closeModal("postModal");
+
+    // Nếu là học sinh nộp/sửa bài qua dấu '+' và bảng bật AI tự kiểm tra -> chạy AI duyệt ngầm
+    if (
+      savedPostId &&
+      !state.isAdmin &&
+      !state.isDemoMode &&
+      state.boardSettings.aiEnabled !== false &&
+      state.boardSettings.aiAutoReview !== false &&
+      payload.postType === "normal"
+    ) {
+      const existingPost = editingId ? state.posts.find((p) => p.id === editingId) : null;
+      const authorName =
+        state.user?.displayName ||
+        localStorage.getItem("dt_padlet_guest_name") ||
+        state.user?.email ||
+        "Học sinh";
+
+      triggerAutoAiReviewForStudentPost({
+        boardId: state.currentBoardId,
+        postId: savedPostId,
+        postData: {
+          id: savedPostId,
+          title: payload.title,
+          content: payload.content,
+          sectionId: payload.sectionId,
+          authorName,
+          fileName: payload.fileName,
+          fileType: payload.fileType,
+          linkUrl: payload.linkUrl,
+          approvalStatus: existingPost ? (existingPost.approvalStatus || "approved") : payload.approvalStatus
+        },
+        file: submittedFile,
+        category: payload.fileType === "image" ? "image" : "document",
+        user: state.user
+      });
+    }
   } catch (err) {
     showToast(getFriendlyError(err), "error");
   } finally {
@@ -2161,6 +2282,12 @@ function openSettingsModal() {
   if (el.boardAiEnabledInput) {
     el.boardAiEnabledInput.checked = state.boardSettings.aiEnabled !== false;
   }
+  if (el.boardAiAutoReviewInput) {
+    el.boardAiAutoReviewInput.checked = state.boardSettings.aiAutoReview !== false;
+  }
+  if (el.boardAiAutoApproveInput) {
+    el.boardAiAutoApproveInput.checked = Boolean(state.boardSettings.aiAutoApprove);
+  }
   if (el.boardAiPromptInput) {
     el.boardAiPromptInput.value = state.boardSettings.aiPrompt || "";
   }
@@ -2206,6 +2333,8 @@ async function handleSettingsFormSubmit(e) {
         isFrozen: el.boardFrozenInput.checked,
         requireApproval: el.boardApprovalInput.checked,
         aiEnabled: el.boardAiEnabledInput ? el.boardAiEnabledInput.checked : true,
+        aiAutoReview: el.boardAiAutoReviewInput ? el.boardAiAutoReviewInput.checked : true,
+        aiAutoApprove: el.boardAiAutoApproveInput ? el.boardAiAutoApproveInput.checked : false,
         aiPrompt: el.boardAiPromptInput ? el.boardAiPromptInput.value.trim() : ""
       },
       state.user
@@ -2217,6 +2346,310 @@ async function handleSettingsFormSubmit(e) {
   } finally {
     el.btnSaveSettings.disabled = false;
     spinner.classList.add("hidden");
+  }
+}
+
+/* ==========================================================================
+   Trợ lý AI tự kiểm tra bài nộp, duyệt từng bài & kiểm tra toàn bảng
+   ========================================================================== */
+async function triggerAutoAiReviewForStudentPost({ boardId, postId, postData, file, category, user }) {
+  if (!postId || !user) return;
+  showToast("🤖 Trợ lý AI của Thầy Lội đang kiểm tra bài vừa nộp...", "info");
+
+  try {
+    const result = await reviewPostWithAi({
+      post: postData,
+      file,
+      category,
+      boardContext: buildAiBoardContext()
+    });
+
+    const canAutoApprove = Boolean(
+      result.status === "pass" &&
+      state.boardSettings.requireApproval &&
+      state.boardSettings.aiAutoApprove &&
+      postData.approvalStatus === "pending"
+    );
+
+    await savePostAiReview(boardId, postId, {
+      status: result.status,
+      note: result.shortNote,
+      autoApprove: canAutoApprove
+    });
+
+    await addAiComment(boardId, postId, result.comment, user, result.status);
+
+    if (canAutoApprove) {
+      showToast("✅ Trợ lý AI đã kiểm tra đạt yêu cầu và tự động duyệt bài của bạn!", "success");
+    } else if (result.status === "pass") {
+      showToast("🤖 Trợ lý AI: Bài nộp đã đầy đủ yêu cầu!", "success");
+    } else {
+      showToast("⚠️ Trợ lý AI góp ý: Bài còn thiếu — xem bình luận ngay dưới bài để bổ sung nhé!", "warning");
+    }
+  } catch (err) {
+    console.error("Lỗi AI tự kiểm tra bài nộp:", err);
+  }
+}
+
+async function runSinglePostAiReview(post, { postComment = true, allowAutoApprove = false, triggerBtn = null } = {}) {
+  if (!state.isAdmin || !state.user || !post) return null;
+
+  const prevLabel = triggerBtn ? triggerBtn.textContent : "";
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = "⏳";
+  }
+
+  try {
+    const result = await reviewPostWithAi({
+      post,
+      boardContext: buildAiBoardContext()
+    });
+
+    const shouldAutoApprove = Boolean(
+      allowAutoApprove &&
+      result.status === "pass" &&
+      state.boardSettings.requireApproval &&
+      post.approvalStatus === "pending"
+    );
+
+    await savePostAiReview(state.currentBoardId, post.id, {
+      status: result.status,
+      note: result.shortNote,
+      autoApprove: shouldAutoApprove
+    });
+
+    if (postComment) {
+      await addAiComment(state.currentBoardId, post.id, result.comment, state.user, result.status);
+    }
+
+    if (triggerBtn) {
+      if (shouldAutoApprove) {
+        showToast(`✅ AI đã kiểm tra Đạt và duyệt bài "${post.title}"!`, "success");
+      } else if (result.status === "pass") {
+        showToast(`🤖 AI đánh giá Đạt cho "${post.title}".`, "success");
+      } else {
+        showToast(`⚠️ AI đã bình luận nhắc bổ sung cho "${post.title}".`, "warning");
+      }
+    }
+
+    return { ...result, autoApproved: shouldAutoApprove };
+  } catch (err) {
+    if (triggerBtn) {
+      showToast("AI chưa kiểm tra được bài này: " + getFriendlyError(err), "error");
+    }
+    throw err;
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = prevLabel || "🤖";
+    }
+  }
+}
+
+function getStudentPostsForReview() {
+  return state.posts.filter((p) => {
+    const isByAdmin = Boolean(p.authorIsAdmin || isAdminEmail(p.authorEmail));
+    return !isByAdmin && p.postType !== "poll";
+  });
+}
+
+function openAiReviewModal() {
+  if (!state.isAdmin) return;
+
+  const studentPosts = getStudentPostsForReview();
+  const pendingPosts = studentPosts.filter(
+    (p) => state.boardSettings.requireApproval && p.approvalStatus === "pending"
+  );
+
+  const sections = getBoardSections();
+  const emptySections = sections.filter((sec) => {
+    const colPosts = state.posts.filter((p) => p.sectionId === sec.id);
+    const hasStudentPost = colPosts.some((p) => !(p.authorIsAdmin || isAdminEmail(p.authorEmail)));
+    const hasOnlyAdminPost = colPosts.length > 0 && !hasStudentPost;
+    return colPosts.length === 0 && !hasOnlyAdminPost;
+  });
+
+  if (el.aiReviewPendingCount) el.aiReviewPendingCount.textContent = String(pendingPosts.length);
+  if (el.aiReviewStudentCount) el.aiReviewStudentCount.textContent = String(studentPosts.length);
+  if (el.aiReviewEmptyColsCount) el.aiReviewEmptyColsCount.textContent = String(emptySections.length);
+
+  if (el.aiReviewEmptyColsBox) {
+    if (emptySections.length > 0) {
+      el.aiReviewEmptyColsBox.innerHTML = `⚠️ <strong>Các cột chưa có bài đăng nào:</strong> ${emptySections
+        .map((s) => escapeHtml(s.title))
+        .join(", ")}`;
+      el.aiReviewEmptyColsBox.classList.remove("hidden");
+    } else {
+      el.aiReviewEmptyColsBox.classList.add("hidden");
+      el.aiReviewEmptyColsBox.innerHTML = "";
+    }
+  }
+
+  // Mặc định chọn "pending" nếu có bài chờ duyệt, ngược lại chọn "all" (kiểm tra toàn bảng)
+  const defaultScope = pendingPosts.length > 0 ? "pending" : "all";
+  const scopeRadio = el.aiReviewModal?.querySelector(`input[name="aiReviewScope"][value="${defaultScope}"]`);
+  if (scopeRadio) scopeRadio.checked = true;
+
+  if (el.aiReviewAutoApproveInput) {
+    el.aiReviewAutoApproveInput.checked = Boolean(state.boardSettings.aiAutoApprove);
+  }
+  if (el.aiReviewPostCommentsInput) {
+    el.aiReviewPostCommentsInput.checked = true;
+  }
+
+  if (!state.isBatchReviewing) {
+    el.aiReviewProgressBox?.classList.add("hidden");
+    el.aiReviewResultsList?.classList.add("hidden");
+    if (el.aiReviewResultsList) el.aiReviewResultsList.innerHTML = "";
+    el.btnStopAiBatchReview?.classList.add("hidden");
+    if (el.btnStartAiBatchReviewText) el.btnStartAiBatchReviewText.textContent = "🚀 Bắt đầu AI kiểm tra";
+  }
+
+  openModal("aiReviewModal");
+}
+
+async function handleStartAiBatchReview() {
+  if (!state.isAdmin || state.isBatchReviewing) return;
+
+  const scopeInput = el.aiReviewModal?.querySelector('input[name="aiReviewScope"]:checked');
+  const scope = scopeInput ? scopeInput.value : "all";
+  const postComments = Boolean(el.aiReviewPostCommentsInput?.checked);
+  const autoApprove = Boolean(el.aiReviewAutoApproveInput?.checked);
+
+  const studentPosts = getStudentPostsForReview();
+  const targets =
+    scope === "pending"
+      ? studentPosts.filter((p) => state.boardSettings.requireApproval && p.approvalStatus === "pending")
+      : studentPosts;
+
+  if (targets.length === 0) {
+    showToast(
+      scope === "pending"
+        ? "Không có bài học sinh nào đang Chờ duyệt. Thầy hãy chọn 'Kiểm tra toàn bảng' nhé!"
+        : "Hiện chưa có bài học sinh nào trên bảng để kiểm tra.",
+      "info"
+    );
+    return;
+  }
+
+  state.isBatchReviewing = true;
+  state.stopBatchReviewRequested = false;
+
+  setButtonLoading(el.btnStartAiBatchReview, true);
+  if (el.btnStartAiBatchReviewText) el.btnStartAiBatchReviewText.textContent = "Đang kiểm tra...";
+  el.btnStopAiBatchReview?.classList.remove("hidden");
+  if (el.btnStopAiBatchReview) el.btnStopAiBatchReview.disabled = false;
+  el.aiReviewProgressBox?.classList.remove("hidden");
+  el.aiReviewResultsList?.classList.remove("hidden");
+  if (el.aiReviewResultsList) el.aiReviewResultsList.innerHTML = "";
+
+  const sections = getBoardSections();
+  let passCount = 0;
+  let warnCount = 0;
+  let processed = 0;
+
+  for (const post of targets) {
+    if (state.stopBatchReviewRequested) break;
+
+    const secTitle = sections.find((s) => s.id === post.sectionId)?.title || "";
+    const labelPrefix = secTitle ? `[${secTitle}] ` : "";
+    const pctBefore = Math.round((processed / targets.length) * 100);
+    if (el.aiReviewProgressText) {
+      el.aiReviewProgressText.textContent = `Đang kiểm tra (${processed + 1}/${targets.length}): ${labelPrefix}${post.title}`;
+    }
+    if (el.aiReviewProgressPct) el.aiReviewProgressPct.textContent = `${pctBefore}%`;
+    if (el.aiReviewProgressBar) el.aiReviewProgressBar.style.width = `${pctBefore}%`;
+
+    try {
+      const res = await runSinglePostAiReview(post, {
+        postComment: postComments,
+        allowAutoApprove: autoApprove
+      });
+
+      const isPass = res?.status === "pass";
+      if (isPass) passCount += 1;
+      else warnCount += 1;
+
+      const stillPending = Boolean(
+        state.boardSettings.requireApproval &&
+        post.approvalStatus === "pending" &&
+        !res?.autoApproved
+      );
+
+      const badgeText = res?.autoApproved
+        ? "✅ Đạt • Đã tự duyệt"
+        : isPass
+        ? "✅ Đạt"
+        : "⚠️ Cần bổ sung";
+
+      const itemEl = document.createElement("div");
+      itemEl.className = `ai-review-result-item ${isPass ? "pass" : "warn"}`;
+      itemEl.innerHTML = `
+        <div class="ai-review-result-head">
+          <span class="ai-review-result-title">${escapeHtml(labelPrefix + (post.title || "(Không tiêu đề)"))} — ${escapeHtml(post.authorName || "HS")}</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="post-ai-badge ${isPass ? "pass" : "warn"}">${badgeText}</span>
+            ${stillPending ? `<button type="button" class="btn-approve-post" data-batch-approve="${escapeAttr(post.id)}">✓ Duyệt</button>` : ""}
+          </div>
+        </div>
+        <p class="ai-review-result-note">${escapeHtml(res?.comment || "")}</p>
+      `;
+      el.aiReviewResultsList?.appendChild(itemEl);
+      if (el.aiReviewResultsList) {
+        el.aiReviewResultsList.scrollTop = el.aiReviewResultsList.scrollHeight;
+      }
+    } catch (err) {
+      const errEl = document.createElement("div");
+      errEl.className = "ai-review-result-item error";
+      errEl.innerHTML = `
+        <div class="ai-review-result-head">
+          <span class="ai-review-result-title">${escapeHtml(labelPrefix + (post.title || "(Không tiêu đề)"))}</span>
+          <span class="post-ai-badge warn">Lỗi</span>
+        </div>
+        <p class="ai-review-result-note">${escapeHtml(getFriendlyError(err))}</p>
+      `;
+      el.aiReviewResultsList?.appendChild(errEl);
+    }
+
+    processed += 1;
+    const pctAfter = Math.round((processed / targets.length) * 100);
+    if (el.aiReviewProgressPct) el.aiReviewProgressPct.textContent = `${pctAfter}%`;
+    if (el.aiReviewProgressBar) el.aiReviewProgressBar.style.width = `${pctAfter}%`;
+
+    if (processed < targets.length && !state.stopBatchReviewRequested) {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+
+  const stoppedText = state.stopBatchReviewRequested ? " (đã dừng sớm)" : "";
+  if (el.aiReviewProgressText) {
+    el.aiReviewProgressText.textContent = `Hoàn tất ${processed}/${targets.length} bài${stoppedText}: ${passCount} đạt, ${warnCount} cần bổ sung.`;
+  }
+
+  state.isBatchReviewing = false;
+  state.stopBatchReviewRequested = false;
+  setButtonLoading(el.btnStartAiBatchReview, false);
+  if (el.btnStartAiBatchReviewText) el.btnStartAiBatchReviewText.textContent = "🔄 Kiểm tra lại";
+  el.btnStopAiBatchReview?.classList.add("hidden");
+
+  showToast(`AI đã kiểm tra xong ${processed} bài (${passCount} đạt, ${warnCount} cần bổ sung).`, "success");
+}
+
+async function handleAiReviewResultsClick(e) {
+  const approveBtn = e.target.closest("button[data-batch-approve]");
+  if (!approveBtn || !state.isAdmin) return;
+  const postId = approveBtn.dataset.batchApprove;
+  if (!postId) return;
+
+  try {
+    approveBtn.disabled = true;
+    await approvePost(state.currentBoardId, postId);
+    approveBtn.textContent = "✓ Đã duyệt";
+    showToast("Đã duyệt bài đăng!", "success");
+  } catch (err) {
+    approveBtn.disabled = false;
+    showToast("Không thể duyệt bài: " + getFriendlyError(err), "error");
   }
 }
 
