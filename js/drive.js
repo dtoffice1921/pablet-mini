@@ -1,4 +1,4 @@
-import { GAS_UPLOAD_URL, UPLOAD_CONFIG, isDriveUploadConfigured } from "./config.js?v=15";
+import { GAS_UPLOAD_URL, UPLOAD_CONFIG, isDriveUploadConfigured } from "./config.js?v=16";
 
 const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const DOC_MIME_TYPES = [

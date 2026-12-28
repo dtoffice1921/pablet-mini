@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=15" />
+  <link rel="stylesheet" href="./css/style.css?v=16" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -161,6 +161,76 @@
       <line x1="5" y1="12" x2="19" y2="12"></line>
     </svg>
   </button>
+
+  <!-- Nút nổi mở Trợ lý AI của Thầy Lội -->
+  <button id="btnAiChatToggle" class="ai-fab" type="button" title="Chat với Trợ lý AI của Thầy Lội" aria-label="Mở Trợ lý AI">
+    <span class="ai-fab-icon" aria-hidden="true">🤖</span>
+    <span class="ai-fab-label">Trợ lý AI</span>
+  </button>
+
+  <!-- Khung trò chuyện Trợ lý AI -->
+  <aside id="aiChatPanel" class="ai-chat-panel hidden" role="dialog" aria-label="Trợ lý AI của Thầy Lội">
+    <div class="ai-chat-header">
+      <div class="ai-chat-header-info">
+        <div class="ai-chat-avatar" aria-hidden="true">🤖</div>
+        <div class="ai-chat-title-wrap">
+          <h2 class="ai-chat-title">Trợ lý AI của Thầy Lội</h2>
+          <span id="aiChatBoardBadge" class="ai-chat-subtitle">DT Padlet</span>
+        </div>
+      </div>
+      <div class="ai-chat-header-actions">
+        <button id="btnAiChatReset" class="ai-header-btn" type="button" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+        </button>
+        <button id="btnAiChatClose" class="ai-header-btn" type="button" title="Đóng khung chat" aria-label="Đóng khung chat">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="aiChatMessages" class="ai-chat-messages" aria-live="polite"></div>
+
+    <form id="aiChatForm" class="ai-chat-composer">
+      <div id="aiComposerFileChip" class="ai-composer-file-chip hidden">
+        <span>📎</span>
+        <span id="aiComposerFileName" class="ai-composer-file-name"></span>
+        <button id="btnAiRemoveComposerFile" type="button" class="ai-composer-file-remove" title="Gỡ tệp" aria-label="Gỡ tệp">✕</button>
+      </div>
+
+      <div class="ai-composer-row">
+        <input
+          id="aiChatFileInput"
+          type="file"
+          class="hidden"
+          accept="image/jpeg,image/png,image/webp,.pdf,.docx,.pptx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        />
+        <button id="btnAiAttachFile" class="ai-composer-btn" type="button" title="Gửi ảnh chụp bài làm hoặc tài liệu (PDF, DOCX, PPTX, XLSX)" aria-label="Đính kèm tệp">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+          </svg>
+        </button>
+        <textarea
+          id="aiChatInput"
+          class="ai-composer-input"
+          rows="1"
+          maxlength="2000"
+          placeholder="Hỏi bài hoặc gửi file để nộp bài..."
+        ></textarea>
+        <button id="btnAiChatSend" class="ai-composer-send" type="submit" title="Gửi tin nhắn" aria-label="Gửi tin nhắn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+        </button>
+      </div>
+    </form>
+  </aside>
 
   <!-- Hộp thoại Tạo / Sửa bài đăng & Câu hỏi bình chọn -->
   <div id="postModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="postModalTitle">
@@ -411,6 +481,24 @@
             </div>
           </div>
           <div class="form-group">
+            <label>🤖 Trợ lý AI cho bảng này</label>
+            <div class="settings-toggle-list" style="margin-bottom:8px;">
+              <label class="settings-toggle-item">
+                <input id="newBoardAiEnabledInput" type="checkbox" checked />
+                <span>
+                  <strong>Bật Trợ lý AI của Thầy Lội</strong>
+                  <small>Học sinh có thể hỏi bài trực tiếp và gửi file để trợ lý tạo bản xem trước nộp bài.</small>
+                </span>
+              </label>
+            </div>
+            <textarea
+              id="newBoardAiPromptInput"
+              rows="2"
+              maxlength="1200"
+              placeholder="Hướng dẫn riêng cho AI ở bảng này (tùy chọn), ví dụ: Chỉ gợi ý cách giải, không làm hộ đáp án..."
+            ></textarea>
+          </div>
+          <div class="form-group">
             <label>Màu nền bảng</label>
             <div id="newBoardBgPicker" class="bg-picker" role="radiogroup">
               <button type="button" class="bg-swatch selected" data-bg="slate">Xám sáng</button>
@@ -526,6 +614,26 @@
               </span>
             </label>
           </div>
+        </div>
+
+        <div class="form-group">
+          <label>🤖 Tùy chỉnh Trợ lý AI cho bảng này</label>
+          <div class="settings-toggle-list" style="margin-bottom:10px;">
+            <label class="settings-toggle-item">
+              <input id="boardAiEnabledInput" type="checkbox" checked />
+              <span>
+                <strong>Bật Trợ lý AI của Thầy Lội trên bảng này</strong>
+                <small>Hiển thị nút chat Trợ lý AI để học sinh hỏi bài và gửi tệp nộp bài tự động theo đúng nhóm.</small>
+              </span>
+            </label>
+          </div>
+          <label for="boardAiPromptInput" style="font-size:0.83rem;margin-top:4px;">Hướng dẫn / kiến thức riêng cho Trợ lý AI (tùy chọn)</label>
+          <textarea
+            id="boardAiPromptInput"
+            rows="3"
+            maxlength="1200"
+            placeholder="Ví dụ: Đây là bài học Vật lý 10 - Trọng lực. Chỉ gợi ý phương pháp, không giải hộ đáp án. Nhận xét ngắn gọn, động viên học sinh..."
+          ></textarea>
         </div>
 
         <div class="form-group">
@@ -700,6 +808,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=15"></script>
+  <script type="module" src="./js/app.js?v=16"></script>
 </body>
 </html>

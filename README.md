@@ -15,3 +15,21 @@
 2. **Tải các tệp mới lên GitHub**:
    - Giải nén `pablet-mini-v2.zip`, kéo thả các tệp bên trong thư mục `pablet-mini/` lên repository `dtoffice1921/pablet-mini` (chọn **Add file → Upload files → Commit changes**).
    - Chờ 1 phút để GitHub Pages cập nhật là sử dụng ngay.
+
+## Trợ lý AI của Thầy Lội (Gemini API miễn phí)
+
+DT Padlet tích hợp sẵn nút **🤖 Trợ lý AI** cho phép học sinh hỏi bài trực tiếp, gửi tệp bài làm (ảnh/PDF/Word/PowerPoint/Excel) để AI nhận xét, hỏi xác nhận đúng nhóm, tạo bản xem trước (Tiêu đề + Mô tả + Cột) và bấm **1 nút "Xác nhận nộp bài"** để tự động đẩy lên Google Drive và đăng lên bảng.
+
+### Cài đặt 1 lần trên Google Apps Script (miễn phí, bảo mật API Key)
+1. **Lấy Gemini API Key miễn phí**: Truy cập [Google AI Studio](https://aistudio.google.com/app/apikey) và bấm **Create API key**.
+2. **Cập nhật mã `gas/Code.gs`**:
+   - Mở dự án Google Apps Script hiện tại tại [script.google.com](https://script.google.com/), thay nội dung `Code.gs` bằng tệp `gas/Code.gs` mới rồi bấm **Lưu (Ctrl+S)**.
+3. **Lưu `GEMINI_API_KEY` bảo mật**:
+   - Chọn biểu tượng bánh răng **Cài đặt dự án (Project Settings)** → mục **Thuộc tính tập lệnh (Script Properties)** → bấm **Thêm thuộc tính tập lệnh**:
+     - **Thuộc tính**: `GEMINI_API_KEY`
+     - **Giá trị**: dán API Key vừa tạo → bấm **Lưu**.
+4. **Cập nhật bản triển khai Web App (giữ nguyên URL cũ)**:
+   - Chọn **Triển khai (Deploy) → Quản lý các bản triển khai (Manage deployments)** → bấm biểu tượng cây bút **Chỉnh sửa** → mục **Phiên bản** chọn **Phiên bản mới (New version)** → bấm **Triển khai (Deploy)**.
+5. **Tùy chỉnh theo từng bảng**:
+   - Đăng nhập Quản trị viên trên DT Padlet → mở **Cài đặt** (hoặc **Tạo bảng mới**) → bật/tắt **Trợ lý AI** và nhập **Hướng dẫn riêng cho Trợ lý AI** của từng tiết học/lớp.
+

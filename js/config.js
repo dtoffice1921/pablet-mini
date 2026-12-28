@@ -16,7 +16,7 @@ export const firebaseConfig = {
 /**
  * Đường dẫn Web App của Google Apps Script đã triển khai cho thư mục lưu trữ trên Google Drive.
  */
-export const GAS_UPLOAD_URL = "https://script.google.com/macros/s/AKfycbyjME5k4hF47MJrTBYOVvaDHGhAjiLBgpeM1XDi2pvaOtQovjNqhvKOhxMQ7dMHInWd/exec";
+export const GAS_UPLOAD_URL = "https://script.google.com/macros/s/AKfycbyPuEl0nWML-LYdJLq8xZF5tTlSlQ-LfHt4XjO9tg0BI0_I4C5u2S56V0_AdEu286Sx/exec";
 
 /**
  * Danh sách email Quản trị viên (Chủ bảng).
@@ -36,12 +36,25 @@ export const UPLOAD_CONFIG = {
 };
 
 /**
+ * Cấu hình Trợ lý AI của Thầy Lội tích hợp trên DT Padlet.
+ */
+export const AI_ASSISTANT_CONFIG = {
+  assistantName: "Trợ lý AI của Thầy Lội",
+  greeting: "Chào bạn! Tôi là trợ lý AI của Thầy Lội, tôi có thể giúp gì cho bạn?",
+  maxInlinePdfBytes: 8 * 1024 * 1024, // Tối đa 8MB gửi trực tiếp PDF cho Gemini đọc nội dung
+  maxAiImageWidth: 1200,              // Nén ảnh tối ưu khi gửi AI nhận xét
+  aiImageQuality: 0.72
+};
+
+/**
  * Thông tin bảng mặc định hiển thị trước khi đồng bộ từ Firestore.
  */
 export const DEFAULT_BOARD_SETTINGS = {
   title: "DT Padlet",
   description: "Bảng tương tác trực tuyến chia sẻ ý tưởng, hình ảnh và tài liệu học tập theo thời gian thực.",
-  background: "slate"
+  background: "slate",
+  aiEnabled: true,
+  aiPrompt: ""
 };
 
 /**

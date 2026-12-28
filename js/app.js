@@ -26,15 +26,18 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=15";
+} from "./firebase.js?v=16";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=15";
+} from "./drive.js?v=16";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=15";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=16";
+import { createAiAssistantController } from "./ai.js?v=16";
+
+let aiAssistant = null;
 
 /* ==========================================================================
    Trạng thái ứng dụng
@@ -145,6 +148,8 @@ const el = {
   createBoardForm: document.getElementById("createBoardForm"),
   newBoardTitleInput: document.getElementById("newBoardTitleInput"),
   newBoardDescInput: document.getElementById("newBoardDescInput"),
+  newBoardAiEnabledInput: document.getElementById("newBoardAiEnabledInput"),
+  newBoardAiPromptInput: document.getElementById("newBoardAiPromptInput"),
   newBoardBgPicker: document.getElementById("newBoardBgPicker"),
   btnCancelCreateBoard: document.getElementById("btnCancelCreateBoard"),
   btnCreateBoardSubmit: document.getElementById("btnCreateBoardSubmit"),
@@ -163,6 +168,8 @@ const el = {
   boardBgPicker: document.getElementById("boardBgPicker"),
   boardFrozenInput: document.getElementById("boardFrozenInput"),
   boardApprovalInput: document.getElementById("boardApprovalInput"),
+  boardAiEnabledInput: document.getElementById("boardAiEnabledInput"),
+  boardAiPromptInput: document.getElementById("boardAiPromptInput"),
   btnSaveSettings: document.getElementById("btnSaveSettings"),
   // Modal Chấm điểm
   gradeModal: document.getElementById("gradeModal"),
@@ -199,6 +206,31 @@ const el = {
    ========================================================================== */
 function init() {
   bindEvents();
+
+  aiAssistant = createAiAssistantController({
+    getBoardContext: () => ({
+      title: state.boardSettings.title || "DT Padlet",
+      description: state.boardSettings.description || "",
+      aiPrompt: state.boardSettings.aiPrompt || "",
+      requireApproval: Boolean(state.boardSettings.requireApproval),
+      sections: getBoardSections()
+    }),
+    getCurrentUser: () => state.user,
+    isAdminUser: () => state.isAdmin,
+    isBoardLocked: () => isBoardLockedForCurrentUser(),
+    ensureGuestLogin: async (name) => {
+      const user = await loginAsGuest(name);
+      localStorage.setItem("dt_padlet_guest_name", name);
+      state.user = user;
+      state.isAdmin = isAdminUser(user);
+      updateAuthUI();
+      return user;
+    },
+    publishPost: async (payload, user) => {
+      return createPost(state.currentBoardId, payload, user);
+    },
+    showToast
+  });
 
   if (state.isDemoMode) {
     el.loadingBoard.classList.add("hidden");
@@ -637,6 +669,23 @@ function updateAuthUI() {
   } else {
     el.emptyBoardHint.textContent = "Hãy đăng nhập bằng tài khoản Google để bắt đầu chia sẻ bài viết đầu tiên.";
   }
+
+  syncAiAssistantState(canPost);
+}
+
+function syncAiAssistantState(canPostOverride) {
+  if (!aiAssistant) return;
+  const canPost =
+    typeof canPostOverride === "boolean"
+      ? canPostOverride
+      : Boolean(state.user && state.boardExists && !isBoardLockedForCurrentUser());
+
+  aiAssistant.syncVisibility({
+    boardId: state.currentBoardId,
+    boardExists: state.boardExists,
+    boardSettings: state.boardSettings,
+    hasPostFab: canPost
+  });
 }
 
 function updatePrivacyBanner() {
@@ -813,6 +862,8 @@ async function handleCreateBoardSubmit(e) {
   const description = el.newBoardDescInput.value.trim();
   const visibilityInput = el.createBoardForm.querySelector('input[name="newBoardVisibility"]:checked');
   const visibilityMode = visibilityInput ? visibilityInput.value : "all";
+  const aiEnabled = el.newBoardAiEnabledInput ? el.newBoardAiEnabledInput.checked : true;
+  const aiPrompt = el.newBoardAiPromptInput ? el.newBoardAiPromptInput.value.trim() : "";
 
   if (!title) {
     showToast("Vui lòng nhập tên bảng thảo luận.", "warning");
@@ -825,11 +876,12 @@ async function handleCreateBoardSubmit(e) {
     spinner.classList.remove("hidden");
 
     const newBoardId = await createBoard(
-      { title, description, background: state.selectedNewBoardBg, visibilityMode },
+      { title, description, background: state.selectedNewBoardBg, visibilityMode, aiEnabled, aiPrompt },
       state.user
     );
 
     el.createBoardForm.reset();
+    if (el.newBoardAiEnabledInput) el.newBoardAiEnabledInput.checked = true;
     el.createBoardForm.classList.add("hidden");
     selectNewBoardBg("slate");
     showToast(`Đã tạo bảng "${title}"!`, "success");
@@ -874,7 +926,9 @@ async function handleBoardsListClick(e) {
           visibilityMode: sourceBoard.visibilityMode || "all",
           sections: Array.isArray(sourceBoard.sections) ? sourceBoard.sections : [],
           requireApproval: Boolean(sourceBoard.requireApproval),
-          isFrozen: false
+          isFrozen: false,
+          aiEnabled: sourceBoard.aiEnabled !== false,
+          aiPrompt: sourceBoard.aiPrompt || ""
         },
         state.user
       );
@@ -2087,6 +2141,12 @@ function openSettingsModal() {
 
   el.boardFrozenInput.checked = Boolean(state.boardSettings.isFrozen);
   el.boardApprovalInput.checked = Boolean(state.boardSettings.requireApproval);
+  if (el.boardAiEnabledInput) {
+    el.boardAiEnabledInput.checked = state.boardSettings.aiEnabled !== false;
+  }
+  if (el.boardAiPromptInput) {
+    el.boardAiPromptInput.value = state.boardSettings.aiPrompt || "";
+  }
   const mode = state.boardSettings.visibilityMode === "private" ? "private" : "all";
   const radio = el.settingsForm.querySelector(`input[name="boardVisibility"][value="${mode}"]`);
   if (radio) radio.checked = true;
@@ -2127,7 +2187,9 @@ async function handleSettingsFormSubmit(e) {
         background: state.selectedBoardBg,
         visibilityMode,
         isFrozen: el.boardFrozenInput.checked,
-        requireApproval: el.boardApprovalInput.checked
+        requireApproval: el.boardApprovalInput.checked,
+        aiEnabled: el.boardAiEnabledInput ? el.boardAiEnabledInput.checked : true,
+        aiPrompt: el.boardAiPromptInput ? el.boardAiPromptInput.value.trim() : ""
       },
       state.user
     );

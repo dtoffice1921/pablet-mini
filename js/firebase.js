@@ -33,7 +33,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=15";
+} from "./config.js?v=16";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -185,7 +185,17 @@ export function subscribeBoardsList(callback, onError) {
   );
 }
 
-export async function createBoard({ title, description, background, visibilityMode, sections = [], requireApproval = false, isFrozen = false }, user) {
+export async function createBoard({
+  title,
+  description,
+  background,
+  visibilityMode,
+  sections = [],
+  requireApproval = false,
+  isFrozen = false,
+  aiEnabled = true,
+  aiPrompt = ""
+}, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   if (!user) throw new Error("Bạn cần đăng nhập quản trị để tạo bảng.");
 
@@ -200,6 +210,8 @@ export async function createBoard({ title, description, background, visibilityMo
     sections: Array.isArray(sections) ? sections : [],
     requireApproval: Boolean(requireApproval),
     isFrozen: Boolean(isFrozen),
+    aiEnabled: aiEnabled !== false,
+    aiPrompt: String(aiPrompt || "").trim().slice(0, 1200),
     ownerUid: user.uid,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
@@ -254,7 +266,20 @@ export function subscribeBoardSettings(boardId, callback, onError) {
   );
 }
 
-export async function saveBoardSettings(boardId, { title, description, background, visibilityMode, isFrozen = false, requireApproval = false }, user) {
+export async function saveBoardSettings(
+  boardId,
+  {
+    title,
+    description,
+    background,
+    visibilityMode,
+    isFrozen = false,
+    requireApproval = false,
+    aiEnabled = true,
+    aiPrompt = ""
+  },
+  user
+) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   const settingsRef = getBoardDocRef(boardId);
   const data = {
@@ -264,6 +289,8 @@ export async function saveBoardSettings(boardId, { title, description, backgroun
     visibilityMode: visibilityMode === "private" ? "private" : "all",
     isFrozen: Boolean(isFrozen),
     requireApproval: Boolean(requireApproval),
+    aiEnabled: aiEnabled !== false,
+    aiPrompt: String(aiPrompt || "").trim().slice(0, 1200),
     updatedAt: serverTimestamp()
   };
   if (user?.uid) {
