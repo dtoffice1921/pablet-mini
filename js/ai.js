@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=17";
+} from "./config.js?v=18";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=17";
+} from "./drive.js?v=18";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -263,8 +263,32 @@ export function createAiAssistantController({
   const sessions = new Map();
   let currentBoardId = "default";
   let lastSectionsKey = "";
+  let lastIsAdmin = Boolean(isAdminUser());
   let isOpen = false;
   let isEnabled = true;
+
+  function getGreetingForCurrentRole() {
+    return isAdminUser()
+      ? (AI_ASSISTANT_CONFIG.adminGreeting || "Chào Thầy! Thầy cần em làm gì ạ?")
+      : AI_ASSISTANT_CONFIG.greeting;
+  }
+
+  function updateComposerPlaceholder() {
+    if (!dom.input) return;
+    dom.input.placeholder = isAdminUser()
+      ? "Nhắn yêu cầu hoặc gửi tài liệu để đăng lên bảng..."
+      : "Hỏi bài hoặc gửi file để nộp bài...";
+  }
+
+  function syncSessionGreetings() {
+    const nextGreeting = getGreetingForCurrentRole();
+    for (const session of sessions.values()) {
+      const greetingMsg = session.messages.find((m) => m.isGreeting);
+      if (greetingMsg) {
+        greetingMsg.text = nextGreeting;
+      }
+    }
+  }
 
   function createEmptySession() {
     return {
@@ -272,7 +296,7 @@ export function createAiAssistantController({
         {
           id: "greeting",
           role: "assistant",
-          text: AI_ASSISTANT_CONFIG.greeting,
+          text: getGreetingForCurrentRole(),
           isGreeting: true
         }
       ],
@@ -303,11 +327,19 @@ export function createAiAssistantController({
     const nextSectionsKey = JSON.stringify(sections.map((s) => `${s.id}:${s.title}`));
     const boardChanged = Boolean(boardId && boardId !== prevBoardId);
     const sectionsChanged = nextSectionsKey !== lastSectionsKey;
+    const currentIsAdmin = Boolean(isAdminUser());
+    const roleChanged = currentIsAdmin !== lastIsAdmin;
 
     if (boardChanged) {
       currentBoardId = boardId;
     }
     lastSectionsKey = nextSectionsKey;
+    lastIsAdmin = currentIsAdmin;
+
+    if (roleChanged) {
+      syncSessionGreetings();
+    }
+    updateComposerPlaceholder();
 
     isEnabled = Boolean(boardExists && boardSettings?.aiEnabled !== false);
     if (dom.toggleBtn) {
@@ -321,7 +353,7 @@ export function createAiAssistantController({
 
     if (!isEnabled && isOpen) {
       closePanel();
-    } else if (isOpen && (boardChanged || sectionsChanged)) {
+    } else if (isOpen && (boardChanged || sectionsChanged || roleChanged)) {
       if (!boardChanged) syncDraftFieldsFromDom();
       renderAll();
     }
@@ -330,6 +362,8 @@ export function createAiAssistantController({
   function openPanel() {
     if (!isEnabled || !dom.panel) return;
     isOpen = true;
+    syncSessionGreetings();
+    updateComposerPlaceholder();
     dom.panel.classList.remove("hidden");
     dom.toggleBtn?.classList.add("is-open");
     renderAll();
@@ -624,25 +658,30 @@ export function createAiAssistantController({
     const session = getSession();
     if (!session.pendingSubmission || session.isSending) return;
 
+    const isTeacher = Boolean(isAdminUser());
     const draft = session.pendingSubmission.draft;
     draft.sectionId = sectionId;
     draft.groupName = sectionTitle;
     draft.authorName = draft.authorName || sectionTitle;
-    draft.title = ensureGroupInTitle(
-      draft.title || stripExtension(session.pendingSubmission.file.name),
-      sectionTitle
-    );
+    if (!isTeacher) {
+      draft.title = ensureGroupInTitle(
+        draft.title || stripExtension(session.pendingSubmission.file.name),
+        sectionTitle
+      );
+    }
     session.pendingSubmission.status = "ready";
 
     session.messages.push({
       id: `u_${Date.now()}`,
       role: "user",
-      text: `Em thuộc ${sectionTitle} ạ.`
+      text: isTeacher ? `Đăng vào cột ${sectionTitle}.` : `Em thuộc ${sectionTitle} ạ.`
     });
     session.messages.push({
       id: `a_${Date.now() + 1}`,
       role: "assistant",
-      text: `Tuyệt vời! Tôi đã chọn sẵn cột **${sectionTitle}** và tạo bản xem trước bài nộp bên dưới. Bạn kiểm tra lại tiêu đề, mô tả rồi bấm **"Xác nhận nộp bài"** nhé!`
+      text: isTeacher
+        ? `Dạ vâng Thầy! Em đã chọn sẵn cột **${sectionTitle}** và tạo bản xem trước bên dưới. Thầy kiểm tra lại rồi bấm **"Xác nhận nộp bài"** để đăng lên bảng nhé!`
+        : `Tuyệt vời! Tôi đã chọn sẵn cột **${sectionTitle}** và tạo bản xem trước bài nộp bên dưới. Bạn kiểm tra lại tiêu đề, mô tả rồi bấm **"Xác nhận nộp bài"** nhé!`
     });
 
     renderMessages();
@@ -656,6 +695,7 @@ export function createAiAssistantController({
     const session = getSession();
     if (session.isSending) return;
 
+    const isTeacher = Boolean(isAdminUser());
     const text = (dom.input?.value || "").trim();
     const attachedFile = session.composerFile;
     const attachedCategory = session.composerFileCategory;
@@ -686,7 +726,7 @@ export function createAiAssistantController({
     const userMsg = {
       id: `u_${Date.now()}`,
       role: "user",
-      text: text || (attachedFile ? "Em gửi tệp này ạ." : ""),
+      text: text || (attachedFile ? (isTeacher ? "Thầy gửi tệp này." : "Em gửi tệp này ạ.") : ""),
       fileInfo: attachedFile
         ? {
             name: attachedFile.name,
@@ -736,13 +776,19 @@ export function createAiAssistantController({
         .slice(-8)
         .map((m) => ({ role: m.role, text: m.text }));
 
+      const teacherModePrompt = isTeacher
+        ? "[CHẾ ĐỘ GIÁO VIÊN - THẦY LỘI ĐANG ĐĂNG NHẬP]: Người đang trò chuyện là chính Thầy Lội (Giáo viên / Chủ bảng), KHÔNG phải học sinh. Hãy xưng 'em' và gọi là 'Thầy' một cách lễ phép, ngắn gọn. Hỗ trợ Thầy soạn bài, tạo câu hỏi, nhận xét hoặc chuẩn bị đăng tài liệu/bài mẫu lên bảng (nếu bảng có nhiều cột và Thầy gửi tệp mà chưa chỉ định cột thì hỏi Thầy muốn đăng vào cột nào)."
+        : "";
+      const effectiveAiPrompt = [teacherModePrompt, ctx.aiPrompt || ""].filter(Boolean).join("\n\n");
+
       const aiData = await requestAiChat({
         message: text,
         messages: historyForApi,
         boardContext: {
           title: ctx.title || "DT Padlet",
           description: ctx.description || "",
-          aiPrompt: ctx.aiPrompt || "",
+          aiPrompt: effectiveAiPrompt,
+          isAdmin: isTeacher,
           userName,
           sections: ctx.sections || []
         },
@@ -772,18 +818,18 @@ export function createAiAssistantController({
         if (!matchedSec && text) {
           matchedSec = matchSectionByText(text, sections);
         }
-        if (!matchedSec && !aiData.needsGroup && userName) {
+        if (!matchedSec && !aiData.needsGroup && !isTeacher && userName) {
           matchedSec = matchSectionByText(userName, sections);
         }
 
         if (matchedSec) {
           sub.draft.sectionId = matchedSec.id;
           sub.draft.groupName = aiSub.groupName || aiData.detectedGroup || matchedSec.title;
-        } else if (aiSub.groupName || aiData.detectedGroup) {
+        } else if (!isTeacher && (aiSub.groupName || aiData.detectedGroup)) {
           sub.draft.groupName = aiSub.groupName || aiData.detectedGroup;
         }
 
-        if (sub.draft.groupName) {
+        if (!isTeacher && sub.draft.groupName) {
           sub.draft.title = ensureGroupInTitle(
             sub.draft.title || stripExtension(sub.file.name),
             sub.draft.groupName
@@ -793,10 +839,11 @@ export function createAiAssistantController({
           }
         }
 
-        // Bắt buộc hỏi nhóm nếu AI yêu cầu, hoặc bảng có chia cột mà chưa xác định được cột
-        const missingGroup =
-          Boolean(aiData.needsGroup && !matchedSec && !sub.draft.groupName) ||
-          (sections.length > 0 && !sub.draft.sectionId);
+        // Với Thầy Lội: chỉ hỏi cột nếu bảng có chia cột mà chưa chọn; với học sinh: bắt buộc hỏi nhóm
+        const missingGroup = isTeacher
+          ? sections.length > 0 && !sub.draft.sectionId
+          : Boolean(aiData.needsGroup && !matchedSec && !sub.draft.groupName) ||
+            (sections.length > 0 && !sub.draft.sectionId);
 
         if (missingGroup) {
           sub.status = "asking_group";
@@ -806,13 +853,15 @@ export function createAiAssistantController({
         }
       }
 
-      let replyText = aiData.reply || "Tôi đã nhận được thông tin của bạn.";
+      let replyText = aiData.reply || (isTeacher ? "Dạ em đã nhận được yêu cầu của Thầy ạ." : "Tôi đã nhận được thông tin của bạn.");
       if (
         session.pendingSubmission &&
         session.pendingSubmission.status === "asking_group" &&
         !/(nhóm|tổ|cột)/i.test(replyText)
       ) {
-        replyText += "\n\nBạn cho tôi biết mình thuộc **nhóm nào** để tôi tạo bản xem trước và đăng đúng nhóm nhé?";
+        replyText += isTeacher
+          ? "\n\nThầy muốn em đăng tệp này vào **cột nào** trên bảng ạ?"
+          : "\n\nBạn cho tôi biết mình thuộc **nhóm nào** để tôi tạo bản xem trước và đăng đúng nhóm nhé?";
       }
 
       session.messages.push({
@@ -892,7 +941,8 @@ export function createAiAssistantController({
 
     try {
       const uploaded = await uploadFileToDrive(sub.file);
-      const needsApproval = Boolean(ctx.requireApproval && !isAdminUser());
+      const isTeacher = Boolean(isAdminUser());
+      const needsApproval = Boolean(ctx.requireApproval && !isTeacher);
 
       await publishPost(
         {
@@ -923,10 +973,12 @@ export function createAiAssistantController({
       session.messages.push({
         id: `done_${Date.now()}`,
         role: "assistant",
-        text: `🎉 Đã tải tệp **${uploaded.fileName}** lên Google Drive và nộp bài **"${title}"**${secNote} thành công!${approvalNote}\nBạn cần tôi hỗ trợ thêm điều gì không?`
+        text: isTeacher
+          ? `🎉 Dạ em đã tải tệp **${uploaded.fileName}** lên Google Drive và đăng **"${title}"**${secNote} thành công!\nThầy cần em làm gì thêm nữa không ạ?`
+          : `🎉 Đã tải tệp **${uploaded.fileName}** lên Google Drive và nộp bài **"${title}"**${secNote} thành công!${approvalNote}\nBạn cần tôi hỗ trợ thêm điều gì không?`
       });
 
-      showToast("Đã nộp bài qua Trợ lý AI thành công!", "success");
+      showToast(isTeacher ? "Đã đăng bài qua Trợ lý AI thành công!" : "Đã nộp bài qua Trợ lý AI thành công!", "success");
       renderMessages();
     } catch (err) {
       sub.status = "ready";
@@ -943,7 +995,9 @@ export function createAiAssistantController({
     session.messages.push({
       id: `cancel_${Date.now()}`,
       role: "assistant",
-      text: "Đã hủy bản xem trước tệp vừa rồi. Bạn có thể tiếp tục hỏi bài hoặc gửi tệp khác bất cứ lúc nào nhé!"
+      text: isAdminUser()
+        ? "Dạ em đã hủy bản xem trước tệp vừa rồi ạ. Thầy cần em hỗ trợ gì tiếp theo ạ?"
+        : "Đã hủy bản xem trước tệp vừa rồi. Bạn có thể tiếp tục hỏi bài hoặc gửi tệp khác bất cứ lúc nào nhé!"
     });
     renderMessages();
   }

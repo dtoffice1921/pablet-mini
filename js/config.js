@@ -41,6 +41,7 @@ export const UPLOAD_CONFIG = {
 export const AI_ASSISTANT_CONFIG = {
   assistantName: "Trợ lý AI của Thầy Lội",
   greeting: "Chào bạn! Tôi là trợ lý AI của Thầy Lội, tôi có thể giúp gì cho bạn?",
+  adminGreeting: "Chào Thầy! Thầy cần em làm gì ạ?",
   maxInlinePdfBytes: 8 * 1024 * 1024, // Tối đa 8MB gửi trực tiếp PDF cho Gemini đọc nội dung
   maxAiImageWidth: 1200,              // Nén ảnh tối ưu khi gửi AI nhận xét
   aiImageQuality: 0.72
