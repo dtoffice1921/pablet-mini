@@ -35,7 +35,7 @@ import {
   ADMIN_EMAILS,
   DEFAULT_BOARD_SETTINGS,
   isFirebaseConfigured
-} from "./config.js?v=20";
+} from "./config.js?v=21";
 
 export const DEFAULT_BOARD_ID = "default";
 
@@ -199,7 +199,8 @@ export async function createBoard({
   aiEnabled = true,
   aiPrompt = "",
   aiAutoReview = true,
-  aiAutoApprove = false
+  aiAutoApprove = false,
+  aiModerateComments = true
 }, user) {
   if (!db) throw new Error("Chưa cấu hình Firebase.");
   if (!user) throw new Error("Bạn cần đăng nhập quản trị để tạo bảng.");
@@ -219,6 +220,7 @@ export async function createBoard({
     aiPrompt: String(aiPrompt || "").trim().slice(0, 1200),
     aiAutoReview: aiAutoReview !== false,
     aiAutoApprove: Boolean(aiAutoApprove),
+    aiModerateComments: aiModerateComments !== false,
     ownerUid: user.uid,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
@@ -285,7 +287,8 @@ export async function saveBoardSettings(
     aiEnabled = true,
     aiPrompt = "",
     aiAutoReview = true,
-    aiAutoApprove = false
+    aiAutoApprove = false,
+    aiModerateComments = true
   },
   user
 ) {
@@ -302,6 +305,7 @@ export async function saveBoardSettings(
     aiPrompt: String(aiPrompt || "").trim().slice(0, 1200),
     aiAutoReview: aiAutoReview !== false,
     aiAutoApprove: Boolean(aiAutoApprove),
+    aiModerateComments: aiModerateComments !== false,
     updatedAt: serverTimestamp()
   };
   if (user?.uid) {

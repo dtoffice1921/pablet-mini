@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=20";
+} from "./config.js?v=21";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=20";
+} from "./drive.js?v=21";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -431,6 +431,118 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
     status: isPass ? "pass" : "needs_revision",
     comment,
     shortNote
+  };
+}
+
+/**
+ * Kiểm tra nhanh phía trình duyệt để chặn ngay các bình luận spam ký tự lặp vô nghĩa
+ * trước khi tốn lượt gọi Gemini API.
+ */
+function quickLocalCommentCheck(text) {
+  const clean = String(text || "").trim();
+  if (!clean) {
+    return { blocked: true, reason: "Vui lòng nhập nội dung bình luận.", suggestion: "" };
+  }
+  // Toàn dấu câu/ký tự đặc biệt không có chữ hoặc số
+  if (!/[\p{L}\p{N}]/u.test(clean) && clean.length > 4) {
+    return {
+      blocked: true,
+      reason: "Bình luận chỉ gồm ký tự đặc biệt/dấu câu, chưa có nội dung trao đổi học tập.",
+      suggestion: "Hãy viết nhận xét hoặc góp ý ngắn gọn cho bài đăng nhé!"
+    };
+  }
+  // Lặp 1 ký tự liên tiếp quá nhiều lần (ví dụ: aaaaaaa, hhhhhhh, 1111111)
+  if (/(.)\1{6,}/u.test(clean)) {
+    return {
+      blocked: true,
+      reason: "Bình luận có dấu hiệu spam ký tự lặp lại, chưa phù hợp trên bảng học tập.",
+      suggestion: "Bạn hãy viết nhận xét rõ ràng, lịch sự về bài của nhóm nhé!"
+    };
+  }
+  return { blocked: false, reason: "", suggestion: "" };
+}
+
+/**
+ * Dùng Trợ lý AI kiểm duyệt bình luận của học sinh trước khi đăng (hoặc quét bình luận cũ trên bảng):
+ * Hạn chế bình luận thiếu lịch sự, chưa chuẩn mực học đường, công kích, spam hoặc ngoài luồng.
+ * Trả về: { allowed: boolean, reason: string, suggestion: string }
+ */
+export async function moderateCommentWithAi({ commentText, post = {}, boardContext = {} }) {
+  const localCheck = quickLocalCommentCheck(commentText);
+  if (localCheck.blocked) {
+    return {
+      allowed: false,
+      reason: localCheck.reason,
+      suggestion: localCheck.suggestion
+    };
+  }
+
+  const moderationInstruction = [
+    "[CHẾ ĐỘ KIỂM DUYỆT BÌNH LUẬN HỌC ĐƯỜNG CỦA TRỢ LÝ AI]:",
+    "Nhiệm vụ của bạn là kiểm tra bình luận của học sinh dưới một bài đăng trên bảng học tập DT Padlet trước khi cho phép hiển thị.",
+    boardContext.aiPrompt ? `Yêu cầu / quy định riêng của Thầy Lội cho bảng này:\n${boardContext.aiPrompt}` : "",
+    "",
+    "TIÊU CHÍ CHO PHÉP (ALLOW):",
+    "- Lịch sự, tôn trọng thầy cô và bạn bè, ngôn từ chuẩn mực học đường.",
+    "- Có liên quan đến bài đăng hoặc hoạt động học tập/nhóm (bao gồm cả lời khen ngắn gọn tích cực như 'Bài đẹp quá', 'Nhóm làm rõ ràng', 'Cảm ơn nhóm bạn', đặt câu hỏi, góp ý sửa lỗi, bổ sung thông tin).",
+    "",
+    "TIÊU CHÍ CHẶN (BLOCK):",
+    "1. Thiếu lịch sự, nói tục, chửi thề, viết tắt/lái từ thô tục (kể cả không dấu, teen code, viết lách luật), xúc phạm, chế giễu, mỉa mai, công kích cá nhân/nhóm.",
+    "2. Ngôn từ chưa chuẩn mực môi trường giáo dục, bạo lực, nhạy cảm, kỳ thị.",
+    "3. Ngoài luồng rõ rệt (rủ chơi game, quảng cáo, tán gẫu chuyện riêng không liên quan bài học/bài đăng) hoặc spam gõ bừa vô nghĩa.",
+    "",
+    "BẮT BUỘC TRẢ VỀ ĐÚNG CẤU TRÚC JSON:",
+    "- Đặt `needsGroup`: false.",
+    "- Đặt `submission.ready`: true nếu ALLOW, false nếu BLOCK.",
+    '- Đặt `submission.title`: chính xác chuỗi "ALLOW" nếu cho phép, hoặc "BLOCK" nếu chặn.',
+    "- Đặt `reply`: nếu BLOCK thì giải thích nhẹ nhàng, sư phạm vì sao chưa phù hợp (1–2 câu, tối đa 180 ký tự, KHÔNG lặp lại từ thô tục); nếu ALLOW thì ghi ngắn 'Bình luận phù hợp.'",
+    "- Đặt `submission.content`: nếu BLOCK thì gợi ý 1 câu ngắn viết lại lịch sự/đúng trọng tâm hơn (tối đa 120 ký tự), nếu ALLOW để chuỗi rỗng."
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const promptPayload = [
+    "Hãy kiểm duyệt bình luận sau của học sinh:",
+    `- Bảng học tập: ${boardContext.title || "DT Padlet"}`,
+    boardContext.description ? `- Mô tả bảng: ${String(boardContext.description).slice(0, 200)}` : "",
+    `- Bài đăng đang được bình luận: "${post.title || "(Không tiêu đề)"}"`,
+    post.content ? `- Nội dung bài đăng: ${String(post.content).slice(0, 220)}` : "",
+    `- Bình luận học sinh định gửi: "${String(commentText).trim()}"`
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const aiData = await requestAiChat({
+    message: promptPayload,
+    messages: [],
+    boardContext: {
+      title: boardContext.title || "DT Padlet",
+      description: boardContext.description || "",
+      aiPrompt: moderationInstruction,
+      userName: "Học sinh",
+      sections: []
+    }
+  });
+
+  const decisionToken = String(aiData.submission?.title || "").trim().toUpperCase();
+  let allowed;
+  if (decisionToken === "ALLOW") {
+    allowed = true;
+  } else if (decisionToken === "BLOCK") {
+    allowed = false;
+  } else if (aiData.submission && typeof aiData.submission.ready === "boolean") {
+    allowed = aiData.submission.ready;
+  } else {
+    allowed = !/(chặn|không phù hợp|thiếu lịch sự|ngoài luồng|chưa chuẩn mực|spam|xúc phạm|thô tục)/i.test(aiData.reply || "");
+  }
+
+  return {
+    allowed,
+    reason: String(aiData.reply || "").trim().slice(0, 240) ||
+      (allowed
+        ? "Bình luận phù hợp."
+        : "Bình luận chưa phù hợp với môi trường học tập (thiếu lịch sự, chưa chuẩn mực hoặc ngoài luồng)."),
+    suggestion: allowed ? "" : String(aiData.submission?.content || "").trim().slice(0, 180)
   };
 }
 

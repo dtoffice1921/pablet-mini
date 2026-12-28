@@ -57,7 +57,8 @@ export const DEFAULT_BOARD_SETTINGS = {
   aiEnabled: true,
   aiPrompt: "",
   aiAutoReview: true,
-  aiAutoApprove: false
+  aiAutoApprove: false,
+  aiModerateComments: true
 };
 
 /**

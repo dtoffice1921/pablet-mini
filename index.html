@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=20" />
+  <link rel="stylesheet" href="./css/style.css?v=21" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -507,6 +507,13 @@
                   <small>Khi bật chế độ Chờ duyệt: bài đạt sẽ tự hiện lên bảng; bài thiếu giữ Chờ duyệt và nhắn nhắc bổ sung.</small>
                 </span>
               </label>
+              <label class="settings-toggle-item">
+                <input id="newBoardAiModerateCommentsInput" type="checkbox" checked />
+                <span>
+                  <strong>🛡️ AI kiểm soát bình luận học sinh</strong>
+                  <small>Tự động chặn bình luận thiếu lịch sự, chưa chuẩn mực, spam hoặc ngoài luồng trước khi hiện lên bảng.</small>
+                </span>
+              </label>
             </div>
             <textarea
               id="newBoardAiPromptInput"
@@ -655,6 +662,13 @@
               <span>
                 <strong>✅ Cho phép AI tự duyệt bài đạt yêu cầu</strong>
                 <small>Áp dụng khi bật "Duyệt bài trước khi hiển thị": bài đủ tiêu chí sẽ tự động được duyệt; bài thiếu giữ nguyên Chờ duyệt để nhóm bổ sung.</small>
+              </span>
+            </label>
+            <label class="settings-toggle-item">
+              <input id="boardAiModerateCommentsInput" type="checkbox" checked />
+              <span>
+                <strong>🛡️ AI kiểm soát bình luận của học sinh</strong>
+                <small>Tự động kiểm tra và chặn bình luận không lịch sự, chưa chuẩn mực, spam hoặc ngoài luồng trước khi hiển thị lên bảng.</small>
               </span>
             </label>
           </div>
@@ -865,6 +879,13 @@
                 <small>Rà soát toàn bộ bài nộp của các nhóm, phát hiện bài thiếu tệp hoặc thiếu nội dung.</small>
               </span>
             </label>
+            <label class="visibility-option">
+              <input type="radio" name="aiReviewScope" value="comments" />
+              <span>
+                <strong>🛡️ Quét bình luận học sinh trên toàn bảng</strong>
+                <small>Rà soát mọi bình luận đã đăng, lọc bình luận không lịch sự, chưa chuẩn mực hoặc ngoài luồng để Thầy xóa nhanh.</small>
+              </span>
+            </label>
           </div>
         </div>
 
@@ -934,6 +955,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=20"></script>
+  <script type="module" src="./js/app.js?v=21"></script>
 </body>
 </html>
