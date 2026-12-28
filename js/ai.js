@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=18";
+} from "./config.js?v=19";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=18";
+} from "./drive.js?v=19";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -229,6 +229,82 @@ function ensureGroupInTitle(title, groupName) {
     return cleanTitle;
   }
   return `${cleanGroup} - ${cleanTitle}`.slice(0, 140);
+}
+
+/**
+ * Tổng hợp danh sách các bài đăng thực tế đang có trên bảng (phân theo cột/nhóm)
+ * để Trợ lý AI có thể kiểm tra chính xác nhóm nào đã nộp, chưa nộp, danh sách thành viên, tệp đính kèm...
+ */
+function buildBoardPostsSummary(sections, posts) {
+  const safeSections = Array.isArray(sections) ? sections : [];
+  const safePosts = Array.isArray(posts) ? posts : [];
+  const MAX_CHARS = 10000;
+
+  const formatPostLine = (p) => {
+    const parts = [];
+    const authorTag = p.authorIsAdmin ? `${p.authorName} (Giáo viên)` : p.authorName;
+    parts.push(`"${p.title || "(Không tiêu đề)"}" — Tác giả: ${authorTag}`);
+    if (p.fileName) {
+      parts.push(`Tệp đính kèm: ${p.fileName} (${p.fileType === "image" ? "ảnh" : "tài liệu"})`);
+    } else if (p.linkUrl) {
+      parts.push(`Liên kết: ${p.linkUrl}`);
+    } else {
+      parts.push("Không có tệp đính kèm");
+    }
+    if (p.content) {
+      const compactContent = String(p.content).replace(/\s+/g, " ").trim().slice(0, 220);
+      parts.push(`Nội dung: ${compactContent}`);
+    }
+    if (p.approvalStatus === "pending") {
+      parts.push("Trạng thái: Chờ duyệt");
+    }
+    if (typeof p.grade === "number") {
+      parts.push(`Điểm: ${p.grade}/10`);
+    }
+    return `  * ${parts.join(" | ")}`;
+  };
+
+  const lines = [
+    `[DỮ LIỆU THỰC TẾ CÁC BÀI ĐĂNG ĐANG HIỂN THỊ TRÊN BẢNG HIỆN TẠI — Tổng cộng: ${safePosts.length} bài đăng]:`,
+    "(Hãy dựa CHÍNH XÁC vào danh sách thực tế dưới đây để kiểm tra tình hình nộp bài, liệt kê nhóm đã nộp/chưa nộp, tên tệp hoặc nội dung bài. Không tự suy diễn bài không có trong danh sách.)"
+  ];
+
+  if (safePosts.length === 0) {
+    lines.push("- Hiện bảng chưa có bài đăng nào.");
+    return lines.join("\n");
+  }
+
+  if (safeSections.length > 0) {
+    const firstId = safeSections[0].id;
+    const validIds = new Set(safeSections.map((s) => s.id));
+    const grouped = new Map(safeSections.map((s) => [s.id, []]));
+
+    for (const p of safePosts) {
+      const targetId = validIds.has(p.sectionId) ? p.sectionId : firstId;
+      grouped.get(targetId).push(p);
+    }
+
+    for (const sec of safeSections) {
+      const colPosts = grouped.get(sec.id) || [];
+      lines.push(`- Cột "${sec.title}" (${colPosts.length} bài):`);
+      if (colPosts.length === 0) {
+        lines.push("  * (Chưa có bài đăng nào)");
+      } else {
+        for (const p of colPosts) {
+          lines.push(formatPostLine(p));
+        }
+      }
+    }
+  } else {
+    for (const p of safePosts) {
+      lines.push(formatPostLine(p));
+    }
+  }
+
+  const fullText = lines.join("\n");
+  return fullText.length > MAX_CHARS
+    ? fullText.slice(0, MAX_CHARS) + "\n...(danh sách bài đăng còn dài, đã rút gọn bớt)"
+    : fullText;
 }
 
 /**
@@ -777,9 +853,12 @@ export function createAiAssistantController({
         .map((m) => ({ role: m.role, text: m.text }));
 
       const teacherModePrompt = isTeacher
-        ? "[CHẾ ĐỘ GIÁO VIÊN - THẦY LỘI ĐANG ĐĂNG NHẬP]: Người đang trò chuyện là chính Thầy Lội (Giáo viên / Chủ bảng), KHÔNG phải học sinh. Hãy xưng 'em' và gọi là 'Thầy' một cách lễ phép, ngắn gọn. Hỗ trợ Thầy soạn bài, tạo câu hỏi, nhận xét hoặc chuẩn bị đăng tài liệu/bài mẫu lên bảng (nếu bảng có nhiều cột và Thầy gửi tệp mà chưa chỉ định cột thì hỏi Thầy muốn đăng vào cột nào)."
+        ? "[CHẾ ĐỘ GIÁO VIÊN - THẦY LỘI ĐANG ĐĂNG NHẬP]: Người đang trò chuyện là chính Thầy Lội (Giáo viên / Chủ bảng), KHÔNG phải học sinh. Hãy xưng 'em' và gọi là 'Thầy' một cách lễ phép, ngắn gọn. Hỗ trợ Thầy kiểm tra tiến độ nộp bài trên bảng, soạn bài, tạo câu hỏi, nhận xét hoặc chuẩn bị đăng tài liệu/bài mẫu lên bảng (nếu bảng có nhiều cột và Thầy gửi tệp mà chưa chỉ định cột thì hỏi Thầy muốn đăng vào cột nào)."
         : "";
-      const effectiveAiPrompt = [teacherModePrompt, ctx.aiPrompt || ""].filter(Boolean).join("\n\n");
+      const liveBoardPostsPrompt = buildBoardPostsSummary(ctx.sections || [], ctx.posts || []);
+      const effectiveAiPrompt = [teacherModePrompt, liveBoardPostsPrompt, ctx.aiPrompt || ""]
+        .filter(Boolean)
+        .join("\n\n");
 
       const aiData = await requestAiChat({
         message: text,

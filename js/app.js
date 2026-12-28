@@ -26,16 +26,16 @@ import {
   subscribeComments,
   addComment,
   deleteComment
-} from "./firebase.js?v=18";
+} from "./firebase.js?v=19";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=18";
+} from "./drive.js?v=19";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=18";
-import { createAiAssistantController } from "./ai.js?v=18";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=19";
+import { createAiAssistantController } from "./ai.js?v=19";
 
 let aiAssistant = null;
 
@@ -213,7 +213,24 @@ function init() {
       description: state.boardSettings.description || "",
       aiPrompt: state.boardSettings.aiPrompt || "",
       requireApproval: Boolean(state.boardSettings.requireApproval),
-      sections: getBoardSections()
+      sections: getBoardSections(),
+      posts: state.posts
+        .filter((p) => isPostVisibleToCurrentUser(p))
+        .map((p) => ({
+          id: p.id,
+          sectionId: p.sectionId || "",
+          title: p.title || "",
+          content: p.content || "",
+          authorName: p.authorName || "Thành viên",
+          authorIsAdmin: Boolean(p.authorIsAdmin),
+          fileName: p.fileName || "",
+          fileType: p.fileType || "none",
+          linkUrl: p.linkUrl || "",
+          postType: p.postType || "normal",
+          approvalStatus: p.approvalStatus || "approved",
+          grade: typeof p.grade === "number" && !Number.isNaN(p.grade) ? p.grade : null,
+          gradeNote: p.gradeNote || ""
+        }))
     }),
     getCurrentUser: () => state.user,
     isAdminUser: () => state.isAdmin,
