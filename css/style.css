@@ -1831,14 +1831,63 @@ body[data-board-bg="dark"] .board-state {
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
-.shelf-board {
+body.is-shelf-mode {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
-  align-items: flex-start;
-  gap: 18px;
-  overflow-x: auto;
-  padding-bottom: 18px;
-  min-height: 60vh;
+  flex-direction: column;
+}
+
+body.is-shelf-mode .topbar,
+body.is-shelf-mode .toolbar,
+body.is-shelf-mode .privacy-banner,
+body.is-shelf-mode .demo-banner {
+  flex-shrink: 0;
+}
+
+body.is-shelf-mode .board-main {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 20px 0;
+}
+
+.shelf-board {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 0 12px;
   -webkit-overflow-scrolling: touch;
+}
+
+.shelf-columns-track {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 18px;
+  min-width: 100%;
+  min-height: 100%;
+  padding-bottom: 96px;
+}
+
+@media (max-width: 640px) {
+  body.is-shelf-mode {
+    height: auto;
+    overflow: auto;
+    display: block;
+  }
+
+  body.is-shelf-mode .board-main {
+    display: block;
+    padding: 8px 14px 24px;
+  }
+
+  .shelf-board {
+    max-height: calc(100dvh - 78px);
+    overflow: auto;
+  }
 }
 
 .shelf-column {
@@ -1850,6 +1899,27 @@ body[data-board-bg="dark"] .board-state {
   border-radius: 16px;
   padding: 4px;
   transition: background-color 0.15s ease;
+}
+
+.shelf-col-sticky {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 4px 10px;
+  margin: -4px -4px 2px;
+  background-color: var(--board-bg);
+  background-image: var(--board-pattern);
+  background-size: 22px 22px;
+  border-radius: 0 0 14px 14px;
+  box-shadow: 0 8px 14px -10px rgba(15, 23, 42, 0.24);
+}
+
+body[data-board-bg="dark"] .shelf-col-sticky {
+  box-shadow: 0 8px 16px -10px rgba(0, 0, 0, 0.55);
 }
 
 @media (max-width: 600px) {
@@ -1872,10 +1942,10 @@ body[data-board-bg="dark"] .board-state {
   gap: 6px;
   padding: 11px 14px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
   border: 1px solid var(--color-border);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   text-align: center;
 }
 
@@ -1907,7 +1977,7 @@ body[data-board-bg="dark"] .board-state {
 }
 
 body[data-board-bg="dark"] .shelf-col-header {
-  background: rgba(30, 41, 59, 0.9);
+  background: rgba(30, 41, 59, 0.94);
   border-color: rgba(255, 255, 255, 0.14);
   color: #f8fafc;
 }
@@ -1940,7 +2010,7 @@ body[data-board-bg="dark"] .shelf-col-header {
   height: 40px;
   border-radius: 12px;
   border: 1.5px dashed rgba(15, 23, 42, 0.22);
-  background: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.86);
   color: #334155;
   font-size: 1.35rem;
   font-weight: 600;
@@ -1958,7 +2028,7 @@ body[data-board-bg="dark"] .shelf-col-header {
 }
 
 body[data-board-bg="dark"] .shelf-add-btn {
-  background: rgba(30, 41, 59, 0.6);
+  background: rgba(30, 41, 59, 0.82);
   border-color: rgba(255, 255, 255, 0.25);
   color: #e2e8f0;
 }
@@ -1972,10 +2042,15 @@ body[data-board-bg="dark"] .shelf-add-btn {
 
 .shelf-add-column-card {
   flex: 0 0 240px;
+  align-self: flex-start;
+  position: -webkit-sticky;
+  position: sticky;
+  top: 6px;
   height: 94px;
+  margin-top: 6px;
   border-radius: 14px;
   border: 2px dashed rgba(37, 99, 235, 0.35);
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.75);
   color: var(--color-primary);
   font-family: inherit;
   font-size: 0.92rem;
@@ -1989,7 +2064,7 @@ body[data-board-bg="dark"] .shelf-add-btn {
 }
 
 .shelf-add-column-card:hover {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.94);
   border-color: var(--color-primary);
 }
 
@@ -2152,9 +2227,18 @@ body[data-board-bg="dark"] .shelf-add-btn {
 }
 
 @media print {
-  body {
+  body,
+  body.is-shelf-mode {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
     background: #ffffff !important;
     color: #0f172a !important;
+  }
+  body.is-shelf-mode .board-main {
+    display: block !important;
+    flex: none !important;
+    padding: 10px 0 !important;
   }
   .topbar-actions,
   .toolbar,
@@ -2185,7 +2269,18 @@ body[data-board-bg="dark"] .shelf-add-btn {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     overflow: visible !important;
+    max-height: none !important;
     gap: 14px !important;
+  }
+  .shelf-columns-track {
+    display: contents !important;
+  }
+  .shelf-col-sticky {
+    position: static !important;
+    box-shadow: none !important;
+    background: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
   .shelf-column {
     max-width: none !important;

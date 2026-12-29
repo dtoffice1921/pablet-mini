@@ -29,21 +29,21 @@ import {
   addAiComment,
   deleteComment,
   fetchBoardSnapshot
-} from "./firebase.js?v=27";
+} from "./firebase.js?v=28";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=27";
+} from "./drive.js?v=28";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=27";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=28";
 import {
   createAiAssistantController,
   reviewPostWithAi,
   reviewGroupContentWithAi,
   moderateCommentWithAi
-} from "./ai.js?v=27";
+} from "./ai.js?v=28";
 
 let aiAssistant = null;
 
@@ -1371,6 +1371,10 @@ function renderPosts() {
 
   // Chế độ Dạng Cột (Shelf) giống Padlet khi bảng có từ 1 cột trở lên
   if (sections.length > 0) {
+    document.body.classList.add("is-shelf-mode");
+    const prevScrollTop = el.postsGrid.scrollTop;
+    const prevScrollLeft = el.postsGrid.scrollLeft;
+
     el.emptyBoard.classList.add("hidden");
     el.postsGrid.className = "shelf-board";
 
@@ -1415,14 +1419,16 @@ function renderPosts() {
 
         return `
           <section class="shelf-column" data-section-id="${escapeAttr(sec.id)}">
-            <div class="${headerClass}" ${headerStyle}>
-              <div class="shelf-col-title-wrap">
-                <h2 class="shelf-col-title">${escapeHtml(sec.title)}</h2>
-                <span class="shelf-col-count">(${totalColCount})</span>
+            <div class="shelf-col-sticky">
+              <div class="${headerClass}" ${headerStyle}>
+                <div class="shelf-col-title-wrap">
+                  <h2 class="shelf-col-title">${escapeHtml(sec.title)}</h2>
+                  <span class="shelf-col-count">(${totalColCount})</span>
+                </div>
+                ${adminColBtns}
               </div>
-              ${adminColBtns}
+              ${canAdd ? `<button class="shelf-add-btn" type="button" data-action="add-in-section" data-section-id="${escapeAttr(sec.id)}" title="Đăng bài vào cột ${escapeAttr(sec.title)}" aria-label="Đăng bài vào cột ${escapeAttr(sec.title)}">+</button>` : ""}
             </div>
-            ${canAdd ? `<button class="shelf-add-btn" type="button" data-action="add-in-section" data-section-id="${escapeAttr(sec.id)}" title="Đăng bài vào cột ${escapeAttr(sec.title)}" aria-label="Đăng bài vào cột ${escapeAttr(sec.title)}">+</button>` : ""}
             <div class="shelf-col-posts" data-section-dropzone="${escapeAttr(sec.id)}">
               ${colPosts.map((post) => renderPostCardHTML(post)).join("")}
             </div>
@@ -1435,11 +1441,14 @@ function renderPosts() {
       ? `<button class="shelf-add-column-card" type="button" data-col-action="add">+ Thêm cột mới</button>`
       : "";
 
-    el.postsGrid.innerHTML = colsHTML + addColCard;
+    el.postsGrid.innerHTML = `<div class="shelf-columns-track">${colsHTML}${addColCard}</div>`;
+    el.postsGrid.scrollTop = prevScrollTop;
+    el.postsGrid.scrollLeft = prevScrollLeft;
     return;
   }
 
   // Chế độ Lưới tự do mặc định (khi chưa chia cột)
+  document.body.classList.remove("is-shelf-mode");
   el.postsGrid.className = "posts-grid";
   if (visiblePosts.length === 0) {
     el.postsGrid.innerHTML = "";
