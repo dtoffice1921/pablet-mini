@@ -511,6 +511,7 @@ body[data-board-bg="dark"] .user-chip {
   font-weight: 700;
   line-height: 1.35;
   color: #0f172a;
+  text-align: center;
   word-break: break-word;
 }
 
@@ -519,6 +520,9 @@ body[data-board-bg="dark"] .user-chip {
   font-size: 0.9rem;
   line-height: 1.55;
   color: #1e293b;
+  text-align: justify;
+  text-align-last: left;
+  text-justify: inter-word;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -663,7 +667,11 @@ body[data-board-bg="dark"] .user-chip {
 }
 
 .comment-body {
+  flex: 1;
   min-width: 0;
+  text-align: justify;
+  text-align-last: left;
+  text-justify: inter-word;
   word-break: break-word;
 }
 
@@ -3253,5 +3261,11 @@ body[data-board-bg="dark"] .ai-composer-btn {
   cursor: default;
 }
 
-
-
+/* Canh đều mặc định cho nhận xét chấm điểm GV, nhận xét AI và khung chat AI */
+.post-grade-note,
+.ai-review-result-note,
+.ai-msg-bubble {
+  text-align: justify;
+  text-align-last: left;
+  text-justify: inter-word;
+}
