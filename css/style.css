@@ -1846,6 +1846,55 @@ body.is-shelf-mode .demo-banner {
   flex-shrink: 0;
 }
 
+/* Khi kéo xuống đọc bài: thu gọn tối đa thanh trên cùng, ẩn bớt thanh công cụ/thông báo để dành gần 90% màn hình cho nội dung */
+body.is-shelf-mode.is-shelf-scrolled .toolbar,
+body.is-shelf-mode.is-shelf-scrolled .privacy-banner,
+body.is-shelf-mode.is-shelf-scrolled .demo-banner {
+  display: none !important;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .topbar-inner {
+  padding: 6px 20px;
+  gap: 10px;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .logo-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .logo-mark svg {
+  width: 17px;
+  height: 17px;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .board-desc,
+body.is-shelf-mode.is-shelf-scrolled .badge-admin {
+  display: none !important;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .board-title {
+  font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .topbar .btn {
+  padding: 5px 10px;
+  font-size: 0.8rem;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .user-chip {
+  padding: 3px 6px 3px 4px;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .user-avatar {
+  width: 24px;
+  height: 24px;
+}
+
 body.is-shelf-mode .board-main {
   width: 100%;
   flex: 1;
@@ -1853,6 +1902,10 @@ body.is-shelf-mode .board-main {
   display: flex;
   flex-direction: column;
   padding: 6px 20px 0;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .board-main {
+  padding-top: 2px;
 }
 
 .shelf-board {
@@ -1895,7 +1948,7 @@ body.is-shelf-mode .board-main {
   max-width: 320px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   border-radius: 16px;
   padding: 4px;
   transition: background-color 0.15s ease;
@@ -1906,20 +1959,42 @@ body.is-shelf-mode .board-main {
   position: sticky;
   top: 0;
   z-index: 20;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 6px 4px 10px;
-  margin: -4px -4px 2px;
+  padding: 4px 4px 6px;
+  margin: -4px -4px 0;
   background-color: var(--board-bg);
   background-image: var(--board-pattern);
   background-size: 22px 22px;
-  border-radius: 0 0 14px 14px;
-  box-shadow: 0 8px 14px -10px rgba(15, 23, 42, 0.24);
+  border-radius: 0 0 12px 12px;
 }
 
-body[data-board-bg="dark"] .shelf-col-sticky {
-  box-shadow: 0 8px 16px -10px rgba(0, 0, 0, 0.55);
+body.is-shelf-mode.is-shelf-scrolled .shelf-col-sticky {
+  padding: 4px 4px 5px;
+  box-shadow: 0 6px 12px -9px rgba(15, 23, 42, 0.28);
+}
+
+body[data-board-bg="dark"].is-shelf-mode.is-shelf-scrolled .shelf-col-sticky {
+  box-shadow: 0 6px 14px -9px rgba(0, 0, 0, 0.55);
+}
+
+/* Khi đang kéo xuống đọc bài: thu gọn tiêu đề nhóm thành 1 dòng mảnh ~36px, chỉ hiện nút sửa cột khi rê chuột vào */
+body.is-shelf-mode.is-shelf-scrolled .shelf-col-header {
+  flex-direction: row;
+  justify-content: center;
+  padding: 7px 12px;
+  gap: 6px;
+  border-radius: 10px;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .shelf-col-header .shelf-col-actions {
+  display: none;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .shelf-col-header:hover .shelf-col-actions {
+  display: flex;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .shelf-col-header:hover .shelf-col-title-wrap {
+  justify-content: flex-start;
 }
 
 @media (max-width: 600px) {

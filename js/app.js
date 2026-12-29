@@ -29,21 +29,21 @@ import {
   addAiComment,
   deleteComment,
   fetchBoardSnapshot
-} from "./firebase.js?v=28";
+} from "./firebase.js?v=29";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=28";
+} from "./drive.js?v=29";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=28";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=29";
 import {
   createAiAssistantController,
   reviewPostWithAi,
   reviewGroupContentWithAi,
   moderateCommentWithAi
-} from "./ai.js?v=28";
+} from "./ai.js?v=29";
 
 let aiAssistant = null;
 
@@ -442,6 +442,9 @@ function connectToBoard(boardId) {
   state.searchQuery = "";
   el.searchInput.value = "";
   el.postsGrid.innerHTML = "";
+  el.postsGrid.scrollTop = 0;
+  el.postsGrid.scrollLeft = 0;
+  document.body.classList.remove("is-shelf-scrolled");
   el.emptyBoard.classList.add("hidden");
   el.loadingBoard.classList.remove("hidden");
 
@@ -486,6 +489,26 @@ function connectToBoard(boardId) {
    Gắn sự kiện giao diện
    ========================================================================== */
 function bindEvents() {
+  let shelfScrollRaf = 0;
+  el.postsGrid?.addEventListener(
+    "scroll",
+    () => {
+      if (!document.body.classList.contains("is-shelf-mode")) return;
+      if (shelfScrollRaf) return;
+      shelfScrollRaf = requestAnimationFrame(() => {
+        shelfScrollRaf = 0;
+        const st = el.postsGrid.scrollTop;
+        const isCompact = document.body.classList.contains("is-shelf-scrolled");
+        if (!isCompact && st > 60 && el.postsGrid.scrollHeight - el.postsGrid.clientHeight > 180) {
+          document.body.classList.add("is-shelf-scrolled");
+        } else if (isCompact && st <= 8) {
+          document.body.classList.remove("is-shelf-scrolled");
+        }
+      });
+    },
+    { passive: true }
+  );
+
   el.btnGuestLogin.addEventListener("click", () => openGuestModal(null));
   el.guestForm.addEventListener("submit", handleGuestSubmit);
   el.btnLogin.addEventListener("click", handleLogin);
@@ -1427,8 +1450,8 @@ function renderPosts() {
                 </div>
                 ${adminColBtns}
               </div>
-              ${canAdd ? `<button class="shelf-add-btn" type="button" data-action="add-in-section" data-section-id="${escapeAttr(sec.id)}" title="Đăng bài vào cột ${escapeAttr(sec.title)}" aria-label="Đăng bài vào cột ${escapeAttr(sec.title)}">+</button>` : ""}
             </div>
+            ${canAdd ? `<button class="shelf-add-btn" type="button" data-action="add-in-section" data-section-id="${escapeAttr(sec.id)}" title="Đăng bài vào cột ${escapeAttr(sec.title)}" aria-label="Đăng bài vào cột ${escapeAttr(sec.title)}">+</button>` : ""}
             <div class="shelf-col-posts" data-section-dropzone="${escapeAttr(sec.id)}">
               ${colPosts.map((post) => renderPostCardHTML(post)).join("")}
             </div>
@@ -1448,7 +1471,7 @@ function renderPosts() {
   }
 
   // Chế độ Lưới tự do mặc định (khi chưa chia cột)
-  document.body.classList.remove("is-shelf-mode");
+  document.body.classList.remove("is-shelf-mode", "is-shelf-scrolled");
   el.postsGrid.className = "posts-grid";
   if (visiblePosts.length === 0) {
     el.postsGrid.innerHTML = "";
