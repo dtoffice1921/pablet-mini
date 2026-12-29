@@ -1846,11 +1846,80 @@ body.is-shelf-mode .demo-banner {
   flex-shrink: 0;
 }
 
-/* Khi kéo xuống đọc bài: thu gọn tối đa thanh trên cùng, ẩn bớt thanh công cụ/thông báo để dành gần 90% màn hình cho nội dung */
+/* Chuyển động thu gọn / mở rộng mượt mà khi cuộn bảng (không biến mất đột ngột) */
+body.is-shelf-mode .toolbar,
+body.is-shelf-mode .privacy-banner,
+body.is-shelf-mode .demo-banner {
+  max-height: 180px;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease,
+    padding-top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    padding-bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease;
+  will-change: max-height, opacity;
+}
+
+body.is-shelf-mode .topbar-inner {
+  transition: padding 0.3s cubic-bezier(0.22, 1, 0.36, 1), gap 0.3s ease;
+}
+
+body.is-shelf-mode .logo-mark {
+  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), height 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.3s ease;
+}
+
+body.is-shelf-mode .logo-mark svg {
+  transition: width 0.3s ease, height 0.3s ease;
+}
+
+body.is-shelf-mode .board-title {
+  transition: font-size 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.is-shelf-mode .board-desc {
+  max-height: 44px;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    max-height 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    margin 0.3s ease;
+}
+
+body.is-shelf-mode .badge-admin {
+  max-height: 24px;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    padding 0.28s ease,
+    margin 0.28s ease;
+}
+
+body.is-shelf-mode .topbar .btn,
+body.is-shelf-mode .user-chip,
+body.is-shelf-mode .user-avatar {
+  transition: padding 0.28s ease, font-size 0.28s ease, width 0.28s ease, height 0.28s ease;
+}
+
+/* Trạng thái thu gọn êm ái khi kéo xuống đọc bài */
 body.is-shelf-mode.is-shelf-scrolled .toolbar,
 body.is-shelf-mode.is-shelf-scrolled .privacy-banner,
 body.is-shelf-mode.is-shelf-scrolled .demo-banner {
-  display: none !important;
+  max-height: 0;
+  opacity: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  border-top-width: 0;
+  border-bottom-width: 0;
+  pointer-events: none;
 }
 
 body.is-shelf-mode.is-shelf-scrolled .topbar-inner {
@@ -1869,9 +1938,20 @@ body.is-shelf-mode.is-shelf-scrolled .logo-mark svg {
   height: 17px;
 }
 
-body.is-shelf-mode.is-shelf-scrolled .board-desc,
+body.is-shelf-mode.is-shelf-scrolled .board-desc {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
 body.is-shelf-mode.is-shelf-scrolled .badge-admin {
-  display: none !important;
+  max-height: 0;
+  opacity: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 body.is-shelf-mode.is-shelf-scrolled .board-title {
@@ -1902,6 +1982,7 @@ body.is-shelf-mode .board-main {
   display: flex;
   flex-direction: column;
   padding: 6px 20px 0;
+  transition: padding-top 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body.is-shelf-mode.is-shelf-scrolled .board-main {
@@ -1965,6 +2046,7 @@ body.is-shelf-mode.is-shelf-scrolled .board-main {
   background-image: var(--board-pattern);
   background-size: 22px 22px;
   border-radius: 0 0 12px 12px;
+  transition: padding 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
 }
 
 body.is-shelf-mode.is-shelf-scrolled .shelf-col-sticky {
@@ -1976,25 +2058,45 @@ body[data-board-bg="dark"].is-shelf-mode.is-shelf-scrolled .shelf-col-sticky {
   box-shadow: 0 6px 14px -9px rgba(0, 0, 0, 0.55);
 }
 
-/* Khi đang kéo xuống đọc bài: thu gọn tiêu đề nhóm thành 1 dòng mảnh ~36px, chỉ hiện nút sửa cột khi rê chuột vào */
+/* Chuyển động thu gọn mượt thanh tiêu đề nhóm (trượt ẩn/hiện hàng nút sửa cột êm ái) */
+body.is-shelf-mode .shelf-col-header {
+  transition:
+    padding 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    gap 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+body.is-shelf-mode .shelf-col-header .shelf-col-actions {
+  max-height: 36px;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    margin 0.28s ease;
+}
+
 body.is-shelf-mode.is-shelf-scrolled .shelf-col-header {
-  flex-direction: row;
-  justify-content: center;
   padding: 7px 12px;
-  gap: 6px;
+  gap: 0;
   border-radius: 10px;
 }
 
 body.is-shelf-mode.is-shelf-scrolled .shelf-col-header .shelf-col-actions {
-  display: none;
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.is-shelf-mode.is-shelf-scrolled .shelf-col-header:hover {
+  gap: 6px;
 }
 
 body.is-shelf-mode.is-shelf-scrolled .shelf-col-header:hover .shelf-col-actions {
-  display: flex;
-}
-
-body.is-shelf-mode.is-shelf-scrolled .shelf-col-header:hover .shelf-col-title-wrap {
-  justify-content: flex-start;
+  max-height: 36px;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 @media (max-width: 600px) {

@@ -29,21 +29,21 @@ import {
   addAiComment,
   deleteComment,
   fetchBoardSnapshot
-} from "./firebase.js?v=29";
+} from "./firebase.js?v=30";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=29";
+} from "./drive.js?v=30";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=29";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=30";
 import {
   createAiAssistantController,
   reviewPostWithAi,
   reviewGroupContentWithAi,
   moderateCommentWithAi
-} from "./ai.js?v=29";
+} from "./ai.js?v=30";
 
 let aiAssistant = null;
 
@@ -490,6 +490,7 @@ function connectToBoard(boardId) {
    ========================================================================== */
 function bindEvents() {
   let shelfScrollRaf = 0;
+  let lastShelfToggleAt = 0;
   el.postsGrid?.addEventListener(
     "scroll",
     () => {
@@ -497,12 +498,19 @@ function bindEvents() {
       if (shelfScrollRaf) return;
       shelfScrollRaf = requestAnimationFrame(() => {
         shelfScrollRaf = 0;
+        const now = performance.now();
         const st = el.postsGrid.scrollTop;
         const isCompact = document.body.classList.contains("is-shelf-scrolled");
-        if (!isCompact && st > 60 && el.postsGrid.scrollHeight - el.postsGrid.clientHeight > 180) {
-          document.body.classList.add("is-shelf-scrolled");
-        } else if (isCompact && st <= 8) {
-          document.body.classList.remove("is-shelf-scrolled");
+        if (!isCompact && st > 48 && el.postsGrid.scrollHeight - el.postsGrid.clientHeight > 180) {
+          if (now - lastShelfToggleAt > 260) {
+            lastShelfToggleAt = now;
+            document.body.classList.add("is-shelf-scrolled");
+          }
+        } else if (isCompact && st <= 10) {
+          if (now - lastShelfToggleAt > 260) {
+            lastShelfToggleAt = now;
+            document.body.classList.remove("is-shelf-scrolled");
+          }
         }
       });
     },
