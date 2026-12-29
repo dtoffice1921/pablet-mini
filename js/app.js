@@ -29,21 +29,21 @@ import {
   addAiComment,
   deleteComment,
   fetchBoardSnapshot
-} from "./firebase.js?v=26";
+} from "./firebase.js?v=27";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=26";
+} from "./drive.js?v=27";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=26";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=27";
 import {
   createAiAssistantController,
   reviewPostWithAi,
   reviewGroupContentWithAi,
   moderateCommentWithAi
-} from "./ai.js?v=26";
+} from "./ai.js?v=27";
 
 let aiAssistant = null;
 
@@ -269,6 +269,7 @@ function buildAiBoardContext() {
         content: p.content || "",
         authorName: p.authorName || "Thành viên",
         authorIsAdmin: Boolean(p.authorIsAdmin || isAdminEmail(p.authorEmail)),
+        fileUrl: p.fileUrl || "",
         fileName: p.fileName || "",
         fileType: p.fileType || "none",
         linkUrl: p.linkUrl || "",

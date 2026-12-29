@@ -2,13 +2,13 @@ import {
   GAS_UPLOAD_URL,
   AI_ASSISTANT_CONFIG,
   isDriveUploadConfigured
-} from "./config.js?v=26";
+} from "./config.js?v=27";
 import {
   validateAttachmentFile,
   readFileAsBase64,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=26";
+} from "./drive.js?v=27";
 
 /**
  * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chữ thường) để so khớp tên nhóm / tên cột chính xác.
@@ -106,8 +106,70 @@ function compressImageForAi(file) {
   });
 }
 
+const MAX_INLINE_OFFICE_BYTES = 12 * 1024 * 1024; // 12MB gửi Apps Script giải nén đọc nội dung Office
+const OFFICE_MIME_MAP = {
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+};
+
+/**
+ * Trích xuất Google Drive File ID từ URL (Drive, Docs, Slides, Sheets, lh3).
+ */
+export function extractDriveFileId(url) {
+  const raw = String(url || "").trim();
+  if (!raw) return "";
+  const patterns = [
+    /lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{15,})/i,
+    /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{15,})/i,
+    /docs\.google\.com\/(?:document|presentation|spreadsheets)\/d\/([a-zA-Z0-9_-]{15,})/i,
+    /[?&]id=([a-zA-Z0-9_-]{15,})/i
+  ];
+  for (const rx of patterns) {
+    const m = raw.match(rx);
+    if (m && m[1]) return m[1];
+  }
+  return "";
+}
+
+/**
+ * Thu thập danh sách tệp đính kèm trên Google Drive từ các thẻ bài đăng để gửi Apps Script đọc nội dung.
+ * Ưu tiên tệp tài liệu sản phẩm (PPTX/PDF/DOCX/XLSX/Docs/Slides) trước, sau đó đến hình ảnh.
+ */
+function collectDriveFilesFromPosts(posts, maxCount = 6, skipPostIds = null) {
+  const list = Array.isArray(posts) ? posts : [];
+  const docs = [];
+  const images = [];
+  const seenIds = new Set();
+
+  for (const p of list) {
+    if (!p || (skipPostIds && skipPostIds.has(p.id))) continue;
+    const candidates = [
+      { url: p.fileUrl, name: p.fileName || p.title || "tep-dinh-kem", type: p.fileType || "document" },
+      { url: p.linkUrl, name: p.title || "lien-ket-drive", type: "document" }
+    ];
+    for (const c of candidates) {
+      const fid = extractDriveFileId(c.url);
+      if (!fid || seenIds.has(fid)) continue;
+      seenIds.add(fid);
+      const item = {
+        fileId: fid,
+        fileUrl: c.url,
+        fileName: c.name,
+        fileType: c.type,
+        postTitle: p.title || ""
+      };
+      if (c.type === "image") images.push(item);
+      else docs.push(item);
+    }
+  }
+
+  return [...docs, ...images].slice(0, maxCount);
+}
+
 /**
  * Chuẩn bị dữ liệu đính kèm gửi lên Gemini qua Google Apps Script.
+ * Hỗ trợ đọc nội dung trực tiếp cho Ảnh, PDF, PPTX, DOCX và XLSX.
  */
 async function prepareAttachmentForAi(file, category) {
   const meta = {
@@ -121,19 +183,44 @@ async function prepareAttachmentForAi(file, category) {
     const compressed = await compressImageForAi(file);
     meta.canInspectContent = true;
     return {
-      attachment: compressed,
+      attachment: {
+        ...compressed,
+        fileName: file.name
+      },
       pendingFileMeta: meta
     };
   }
 
-  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  const lowerName = file.name.toLowerCase();
+  const isPdf = file.type === "application/pdf" || lowerName.endsWith(".pdf");
   if (isPdf && file.size <= AI_ASSISTANT_CONFIG.maxInlinePdfBytes) {
     const encoded = await readFileAsBase64(file);
     meta.canInspectContent = true;
     return {
       attachment: {
         base64Data: encoded.base64Data,
-        mimeType: "application/pdf"
+        mimeType: "application/pdf",
+        fileName: file.name
+      },
+      pendingFileMeta: meta
+    };
+  }
+
+  const officeExt = lowerName.endsWith(".pptx")
+    ? "pptx"
+    : lowerName.endsWith(".docx")
+    ? "docx"
+    : lowerName.endsWith(".xlsx")
+    ? "xlsx"
+    : "";
+  if (officeExt && file.size <= MAX_INLINE_OFFICE_BYTES) {
+    const encoded = await readFileAsBase64(file);
+    meta.canInspectContent = true;
+    return {
+      attachment: {
+        base64Data: encoded.base64Data,
+        mimeType: file.type || OFFICE_MIME_MAP[officeExt],
+        fileName: file.name
       },
       pendingFileMeta: meta
     };
@@ -146,9 +233,9 @@ async function prepareAttachmentForAi(file, category) {
 }
 
 /**
- * Gửi yêu cầu trò chuyện tới cầu nối Google Apps Script -> Gemini API.
+ * Gửi yêu cầu trò chuyện / chấm bài tới cầu nối Google Apps Script -> Gemini API.
  */
-async function requestAiChat({ message, messages, boardContext, attachment, pendingFileMeta }) {
+async function requestAiChat({ message, messages, boardContext, attachment, pendingFileMeta, driveFiles = [] }) {
   if (!isDriveUploadConfigured()) {
     throw new Error("Chưa cấu hình đường dẫn Google Apps Script (GAS_UPLOAD_URL) trong tệp js/config.js.");
   }
@@ -166,7 +253,8 @@ async function requestAiChat({ message, messages, boardContext, attachment, pend
         messages,
         boardContext,
         attachment,
-        pendingFileMeta
+        pendingFileMeta,
+        driveFiles: Array.isArray(driveFiles) && driveFiles.length > 0 ? driveFiles : undefined
       })
     });
   } catch (_) {
@@ -455,23 +543,37 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
     };
   }
 
+  const skipDriveIds = aiAttachment && post.id ? new Set([post.id]) : null;
+  const driveFiles = collectDriveFilesFromPosts([post, ...siblingPosts], 4, skipDriveIds);
+  if (!aiAttachment && post.fileName && driveFiles.some((d) => d.fileUrl === post.fileUrl)) {
+    pendingFileMeta = {
+      fileName: post.fileName,
+      fileType: post.fileType || "document",
+      sizeText: "",
+      canInspectContent: true
+    };
+  }
+
   const formatSpecificRule = boardPattern.requiresDocFile
     ? "- TRÊN BẢNG NÀY ĐA SỐ NHÓM NỘP TỆP TÀI LIỆU: KHÔNG nhầm ảnh chụp nhóm trên thẻ 'Thành viên' thành tệp sản phẩm. Nếu cột nhóm CHƯA có thẻ nộp tệp tài liệu sản phẩm theo quy cách của bảng/hướng dẫn của Thầy -> đánh giá CẦN BỔ SUNG (NEEDS_REVISION)."
     : "- KHÔNG TỰ Ý ĐÒI HỎI TỆP PPTX/PDF/DOCX NẾU BẢNG NÀY KHÔNG YÊU CẦU: Nếu học sinh nộp bài dạng nội dung chữ, danh sách thành viên (khi cột nhóm đã có thêm các thẻ hoạt động khác) hoặc hình ảnh phù hợp với các thẻ hướng dẫn của Giáo viên trên BẢNG NÀY -> đánh giá ĐẠT (PASS). Chỉ yêu cầu bổ sung tệp cụ thể nếu Hướng dẫn riêng của Thầy hoặc thẻ hướng dẫn của Giáo viên trên BẢNG NÀY nêu rõ.";
 
   const reviewInstruction = [
-    `[CHẾ ĐỘ KIỂM TRA & NHẬN XÉT NỘI DUNG BÀI NỘP CHO BẢNG "${boardContext.title || "DT Padlet"}"]:`,
-    "Nhiệm vụ của bạn là ĐỌC KỸ NỘI DUNG thực tế bài làm dưới đây (và các thẻ hoạt động khác cùng cột nhóm), đối chiếu với tiêu đề/mô tả của BẢNG HIỆN TẠI, các thẻ hướng dẫn của Giáo viên trên BẢNG NÀY và hướng dẫn riêng của Thầy Lội.",
+    `[CHẾ ĐỘ KIỂM TRA & NHẬN XÉT CHUYÊN SÂU SẢN PHẨM HỌC TẬP CHO BẢNG "${boardContext.title || "DT Padlet"}"]:`,
+    "BỐI CẢNH: Đây là bài học sinh ĐÃ NỘP SẴN trên bảng. Bạn được cung cấp toàn bộ chữ trên thẻ và NỘI DUNG THỰC TẾ ĐÃ ĐỌC TỪ TỆP ĐÍNH KÈM (Ảnh, PDF, PPTX từng slide, DOCX, XLSX, Google Docs/Slides). Hãy đọc kỹ cả nội dung chữ lẫn nội dung bên trong tệp đính kèm trước khi nhận xét.",
     teacherCards ? `Các thẻ hướng dẫn do Giáo viên đăng trên BẢNG NÀY:\n${teacherCards}` : "",
     boardPattern.summary ? `Bối cảnh nộp bài thực tế của lớp trên BẢNG NÀY:\n${boardPattern.summary}` : "",
     boardContext.aiPrompt ? `Tiêu chí / hướng dẫn riêng của Thầy Lội cho BẢNG NÀY (ƯU TIÊN TUYỆT ĐỐI):\n${boardContext.aiPrompt}` : "",
     "",
-    "NGUYÊN TẮC ĐÁNH GIÁ & NHẬN XÉT SÂU NỘI DUNG:",
+    "NGUYÊN TẮC ĐÁNH GIÁ & CẤU TRÚC NHẬN XÉT CHUẨN SƯ PHẠM (BẮT BUỘC):",
     formatSpecificRule,
-    "- ĐẠT (PASS): Bài đăng có nội dung nghiêm túc, đúng chủ đề/hoạt động của BẢNG NÀY và đáp ứng yêu cầu trong hướng dẫn của Thầy (hoặc là thẻ danh sách thành viên đầy đủ trong cột nhóm đã có các thẻ bài làm/hoạt động khác).",
-    "- CẦN BỔ SUNG (NEEDS_REVISION): Bài đăng trống rỗng/quá sơ sài, lạc đề hoàn toàn, thiếu rõ rệt yêu cầu trong hướng dẫn riêng của Thầy trên BẢNG NÀY, hoặc cột nhóm mới chỉ có duy nhất 1 thẻ danh sách thành viên mà chưa có bất kỳ thẻ bài làm/hoạt động/sản phẩm nào khác.",
-    "- NHẬN XÉT CỤ THỂ THEO NỘI DUNG THỰC TẾ: Câu nhận xét trong `reply` (2–3 câu, TỐI ĐA 420 ký tự) PHẢI nêu rõ ít nhất 1–2 ý cụ thể từ chính nội dung học sinh/nhóm đã viết (khen điểm hay/rõ ràng/sát thực tế + góp ý ngắn để bài tốt hơn nếu có), KHÔNG viết câu khen sáo rỗng chung chung. Xưng 'tôi' với học sinh.",
-    "- QUAN TRỌNG: Đây là bình luận nhận xét trực tiếp dưới bài ĐÃ ĐĂNG trên bảng, KHÔNG phải khung chat xem trước — TUYỆT ĐỐI KHÔNG nhắc đến 'bản xem trước' hay bấm nút 'Xác nhận nộp bài'!",
+    "- ĐẠT (PASS): Bài đăng có nội dung nghiêm túc, đúng chủ đề/hoạt động và đáp ứng yêu cầu cơ bản của sản phẩm chuẩn trên BẢNG NÀY.",
+    "- CẦN BỔ SUNG (NEEDS_REVISION): Bài đăng trống rỗng/quá sơ sài, sai trọng tâm, thiếu phần quan trọng theo yêu cầu của bảng, hoặc cột nhóm mới chỉ có danh sách thành viên mà chưa có bài làm/sản phẩm.",
+    "- BẮT BUỘC NHẬN XÉT CÂN BẰNG 2 VẾ CỤ THỂ (KHÔNG CHỈ KHEN SUÔNG, KHÔNG NÓI CHUNG CHUNG):",
+    "  1) Điểm làm được: Nêu rõ 1–2 nội dung/ý chính/slide/hình ảnh/số liệu cụ thể đã đọc được từ bài hoặc tệp đính kèm cho thấy nhóm bám đúng yêu cầu sản phẩm chuẩn.",
+    "  2) Cần hoàn thiện cho lần sau: LUÔN chỉ rõ ít nhất 1 khía cạnh cụ thể cần bổ sung/cải thiện để sản phẩm chuẩn chỉnh hơn (ví dụ: bố cục/cô đọng chữ trên slide nào, bổ sung ví dụ thực tế/minh họa/số liệu/nguồn, làm rõ lập luận ở ý nào, hoàn thiện kết luận hoặc trình bày rõ ràng hơn).",
+    "- Độ dài `reply`: súc tích, tối đa 460 ký tự, có thể trình bày rõ 2 ý ('• Điểm làm được: ... • Cần bổ sung/hoàn thiện: ...'), xưng 'tôi' với học sinh.",
+    "- TUYỆT ĐỐI CẤM: Không viết 'bản xem trước', 'bấm xác nhận nộp bài' hay từ tiếng Anh 'PASS'/'NEEDS_REVISION'.",
     "",
     "BẮT BUỘC TRẢ VỀ ĐÚNG CẤU TRÚC JSON:",
     '- Đặt `needsGroup`: false.',
@@ -484,7 +586,7 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
 
   const fileExt = post.fileName ? (String(post.fileName).split(".").pop() || "").toUpperCase() : "";
   const targetPostText = [
-    "Hãy đọc kỹ và nhận xét bài nộp sau của học sinh:",
+    "Hãy đọc kỹ bài viết và nội dung tệp đính kèm sau của học sinh để nhận xét đúng trọng tâm:",
     `- Cột / Nhóm: ${sectionLabel}`,
     `- Vị trí thẻ: ${cardPositionLabel}`,
     `- Người đăng: ${post.authorName || "Học sinh"}`,
@@ -504,10 +606,12 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
       description: boardContext.description || "",
       aiPrompt: reviewInstruction,
       userName: post.authorName || "Học sinh",
+      mode: "review",
       sections
     },
     attachment: aiAttachment,
-    pendingFileMeta
+    pendingFileMeta,
+    driveFiles
   });
 
   const verdictToken = String(aiData.submission?.title || "").trim().toUpperCase();
@@ -525,8 +629,8 @@ export async function reviewPostWithAi({ post, file = null, category = "", board
 
   const comment = sanitizePostedReviewComment(aiData.reply || "").slice(0, 480) ||
     (isPass
-      ? "Bài nộp của nhóm đã đầy đủ yêu cầu. Làm tốt lắm!"
-      : "Bài nộp có vẻ còn thiếu thông tin hoặc tệp sản phẩm. Các bạn bấm ✏️ Sửa bài để bổ sung nhé!");
+      ? "Bài nộp của nhóm đã bám sát yêu cầu trọng tâm. Lần sau các bạn có thể bổ sung thêm ví dụ minh họa và trình bày cô đọng hơn để sản phẩm hoàn thiện hơn nhé!"
+      : "Bài nộp còn thiếu nội dung hoặc tệp sản phẩm trọng tâm. Các bạn bấm ✏️ Sửa bài để bổ sung đầy đủ hơn nhé!");
 
   const shortNote = sanitizePostedReviewComment(aiData.submission?.content || comment).slice(0, 220);
 
@@ -581,8 +685,8 @@ export function sanitizePostedReviewComment(rawText) {
 }
 
 /**
- * Đọc TOÀN BỘ các thẻ bài làm của MỘT NHÓM trên bảng và tạo 1 nhận xét sâu, cụ thể
- * sát với nội dung thực tế báo cáo/hoạt động của chính nhóm đó.
+ * Đọc TOÀN BỘ các thẻ bài làm + NỘI DUNG TỆP ĐÍNH KÈM (Ảnh, PDF, PPTX, DOCX, XLSX, Google Docs/Slides)
+ * của MỘT NHÓM trên bảng và tạo 1 nhận xét sâu, cân bằng 2 vế (làm được + cần hoàn thiện lần sau).
  */
 export async function reviewGroupContentWithAi({
   sectionTitle,
@@ -593,6 +697,7 @@ export async function reviewGroupContentWithAi({
 }) {
   const allPosts = Array.isArray(boardContext.posts) ? boardContext.posts : [];
   const boardPattern = detectBoardProductPattern(allPosts);
+  const driveFiles = collectDriveFilesFromPosts(groupPosts, 6);
 
   const teacherCards = allPosts
     .filter((p) => p.authorIsAdmin)
@@ -615,45 +720,49 @@ export async function reviewGroupContentWithAi({
 
   const statusDirective =
     forceStatus === "pass"
-      ? "- Thầy Lội đã xác nhận đánh giá ĐẠT (PASS) cho nhóm này: hãy đặt `submission.title` là \"PASS\", `submission.ready` là true, đồng thời viết nhận xét cụ thể về nội dung bài làm của nhóm (khen điểm tốt cụ thể + gợi ý nhẹ nếu có thể hoàn thiện thêm)."
+      ? "- Thầy Lội đã xác nhận đánh giá ĐẠT (PASS) cho nhóm này: đặt `submission.title` là \"PASS\", `submission.ready` là true, nhưng VẪN PHẢI nhận xét công tâm đủ 2 vế (điểm làm được cụ thể + điểm cần bổ sung/cải thiện để sản phẩm lần sau chuẩn hơn)."
       : forceStatus === "needs_revision"
-      ? "- Thầy Lội yêu cầu nhắc nhóm CẦN BỔ SUNG (NEEDS_REVISION): đặt `submission.title` là \"NEEDS_REVISION\", `submission.ready` là false và nêu rõ phần nội dung cần bổ sung."
-      : "- Tự đánh giá công bằng: PASS nếu nhóm đã làm nội dung nghiêm túc, đúng chủ đề bảng; NEEDS_REVISION nếu thiếu nội dung trọng tâm hoặc mới chỉ có tên thành viên chưa có bài làm.";
+      ? "- Thầy Lội yêu cầu nhắc nhóm CẦN BỔ SUNG (NEEDS_REVISION): đặt `submission.title` là \"NEEDS_REVISION\", `submission.ready` là false, nêu rõ mặt đã làm được và những thiếu sót bắt buộc phải bổ sung."
+      : "- Tự đánh giá nghiêm túc theo chuẩn sản phẩm học tập: PASS nếu nhóm hoàn thành đủ nội dung trọng tâm đúng yêu cầu bảng; NEEDS_REVISION nếu còn thiếu nội dung/tệp chính hoặc làm sơ sài, lệch trọng tâm.";
 
   const groupReviewInstruction = [
-    `[CHẾ ĐỘ ĐỌC & NHẬN XÉT SÂU NỘI DUNG BÁO CÁO CỦA "${sectionTitle}" TRÊN BẢNG "${boardContext.title || "DT Padlet"}"]:`,
-    "BỐI CẢNH: Đây là CÁC BÀI ĐÃ NỘP XONG TRÊN BẢNG (không phải học sinh đang gửi qua khung chat nhờ duyệt nộp). Nhiệm vụ của bạn là ĐỌC KỸ TOÀN BỘ NỘI DUNG các thẻ hoạt động/bài báo cáo của nhóm dưới đây rồi viết 1 lời nhận xét thật cụ thể, sư phạm và sát đúng những gì CHÍNH NHÓM NÀY đã trình bày.",
+    `[CHẾ ĐỘ ĐỌC SÂU BÀI LÀM & TỆP ĐÍNH KÈM CỦA "${sectionTitle}" TRÊN BẢNG "${boardContext.title || "DT Padlet"}"]:`,
+    "BỐI CẢNH: Đây là CÁC BÀI ĐÃ NỘP XONG TRÊN BẢNG. Ngoài nội dung chữ trên các thẻ, hệ thống đã đính kèm/trích xuất NỘI DUNG THỰC TẾ BÊN TRONG CÁC TỆP (PPTX từng slide, DOCX, XLSX, PDF, ảnh chụp bài làm/poster). Hãy đọc thật kỹ tất cả để nhận xét đúng bản chất chuyên môn và yêu cầu của một sản phẩm học tập chuẩn.",
     teacherCards ? `Yêu cầu / nhiệm vụ do Giáo viên giao trên bảng:\n${teacherCards}` : "",
     boardPattern.summary ? `Quy cách nộp bài trên bảng:\n${boardPattern.summary}` : "",
     boardContext.aiPrompt ? `Hướng dẫn riêng của Thầy Lội cho bảng:\n${boardContext.aiPrompt}` : "",
     extraInstruction ? `Yêu cầu bổ sung của Thầy Lội lúc này:\n${extraInstruction}` : "",
     "",
-    "YÊU CẦU BẮT BUỘC CHO BÌNH LUẬN NHẬN XÉT:",
+    "YÊU CẦU BẮT BUỘC CHO LỜI NHẬN XÉT (KHÔNG NÓI CHUNG CHUNG, KHÔNG CHỈ KHEN SUÔNG):",
     statusDirective,
-    "- BẮT BUỘC NHẮC TỚI NỘI DUNG CỤ THỂ CỦA NHÓM: Chỉ rõ các hoạt động/ý chính mà nhóm đã trình bày tốt (ví dụ: nêu rõ tên hoạt động, ý tưởng nổi bật, ví dụ thực tế hoặc tệp báo cáo của nhóm) + nhận xét mức độ đầy đủ/rõ ràng + 1 gợi ý ngắn để bài tốt hơn (nếu cần).",
-    "- TUYỆT ĐỐI KHÔNG viết nhận xét chung chung sáo rỗng kiểu 'Nhóm làm tốt lắm' mà không nhắc gì đến nội dung bài viết của nhóm!",
-    "- Độ dài `reply`: 2–4 câu, tối đa 430 ký tự (sẽ đăng trực tiếp thành bình luận dưới thẻ cuối cùng của cột nhóm), xưng 'tôi', gọi 'nhóm'/'các bạn', lịch sự và khích lệ.",
-    "- TUYỆT ĐỐI CẤM: Đây là bài ĐÃ NỘP SẴN trên bảng, KHÔNG BAO GIỜ viết 'kiểm tra lại bản xem trước', KHÔNG mời 'bấm xác nhận nộp bài' hay 'bấm nộp bài', và KHÔNG chèn từ tiếng Anh như 'PASS'/'NEEDS_REVISION'.",
+    "- BẮT BUỘC CẤU TRÚC ĐỦ 2 PHẦN RÕ RÀNG, ĐÚNG TRỌNG TÂM SẢN PHẨM CHUẨN:",
+    "  1) Điểm làm được: Nêu cụ thể 1–2 nội dung/hoạt động/slide/bảng biểu/ví dụ thực tế mà nhóm đã thể hiện đúng và rõ (trích dẫn trực tiếp chi tiết đọc được trong thẻ hoặc trong tệp đính kèm).",
+    "  2) Cần bổ sung / hoàn thiện lần sau: LUÔN chỉ ra 1–2 điểm cụ thể còn thiếu hoặc có thể nâng cấp để sản phẩm đạt chuẩn cao hơn vào lần sau (ví dụ: phần phân tích/giải thích chưa sâu ở hoạt động/slide nào, slide còn dày chữ cần cô đọng & thêm hình/sơ đồ, thiếu dẫn chứng/số liệu/nguồn tham khảo, chưa có kết luận/liên hệ bản thân, hoặc bố cục trình bày cần rõ ý hơn).",
+    "- TUYỆT ĐỐI CẤM: Không viết kiểu khen một chiều sáo rỗng ('rất xuất sắc, hoàn hảo, phát huy nhé') mà thiếu dẫn chứng cụ thể và thiếu góp ý cải thiện cho lần sau!",
+    "- Định dạng gọn, dễ đọc (tối đa 465 ký tự để lưu vừa bình luận): gợi ý dạng `Chào [Nhóm]! • Làm được: ... • Cần hoàn thiện lần sau: ...`, xưng 'tôi', lịch sự, khách quan, sư phạm.",
+    "- TUYỆT ĐỐI CẤM nhắc 'bản xem trước', 'bấm xác nhận nộp bài' hay từ tiếng Anh 'PASS'/'NEEDS_REVISION'.",
     "",
     "BẮT BUỘC TRẢ VỀ ĐÚNG JSON:",
     '- `needsGroup`: false',
     '- `submission.ready`: true (PASS) hoặc false (NEEDS_REVISION)',
     '- `submission.title`: "PASS" hoặc "NEEDS_REVISION"',
-    '- `submission.content`: tóm tắt 1 dòng điểm nổi bật nội dung của nhóm (tối đa 160 ký tự).'
+    '- `submission.content`: tóm tắt 1 dòng điểm mạnh & điểm cần bổ sung của nhóm (tối đa 160 ký tự).'
   ]
     .filter(Boolean)
     .join("\n");
 
   const aiData = await requestAiChat({
-    message: `Đây là toàn bộ bài làm/báo cáo của ${sectionTitle} (${groupPosts.length} thẻ) trên bảng "${boardContext.title || "DT Padlet"}":\n\n${cardsText}`,
+    message: `Đây là toàn bộ bài làm/báo cáo của ${sectionTitle} (${groupPosts.length} thẻ${driveFiles.length > 0 ? `, kèm ${driveFiles.length} tệp đính kèm đã gửi đọc trực tiếp` : ""}) trên bảng "${boardContext.title || "DT Padlet"}":\n\n${cardsText}`,
     messages: [],
     boardContext: {
       title: boardContext.title || "DT Padlet",
       description: boardContext.description || "",
       aiPrompt: groupReviewInstruction,
       userName: sectionTitle,
+      mode: "review",
       sections: []
-    }
+    },
+    driveFiles
   });
 
   const verdictToken = String(aiData.submission?.title || "").trim().toUpperCase();
@@ -673,8 +782,8 @@ export async function reviewGroupContentWithAi({
   }
 
   const comment =
-    sanitizePostedReviewComment(aiData.reply || "").slice(0, 475) ||
-    `Chào ${sectionTitle}! Tôi đã đọc phần trình bày của nhóm và ghi nhận tinh thần hoàn thành bài đầy đủ, rõ ràng. Chúc mừng các bạn!`;
+    sanitizePostedReviewComment(aiData.reply || "").slice(0, 478) ||
+    `Chào ${sectionTitle}! • Làm được: Nhóm đã hoàn thành đầy đủ các thẻ hoạt động đúng chủ đề. • Cần hoàn thiện lần sau: Nên bổ sung thêm ví dụ thực tế và tóm lược ý chính rõ ràng hơn để sản phẩm thuyết phục hơn.`;
   const shortNote = sanitizePostedReviewComment(aiData.submission?.content || comment).slice(0, 220);
 
   return {
@@ -770,6 +879,7 @@ export async function moderateCommentWithAi({ commentText, post = {}, boardConte
       description: boardContext.description || "",
       aiPrompt: moderationInstruction,
       userName: "Học sinh",
+      mode: "moderate",
       sections: []
     }
   });
@@ -1424,14 +1534,14 @@ export function createAiAssistantController({
         ? [
             `[CHẾ ĐỘ GIÁO VIÊN - THẦY LỘI ĐANG ĐĂNG NHẬP TRÊN BẢNG "${ctx.title || "DT Padlet"}"]: Người đang trò chuyện là chính Thầy Lội (Giáo viên / Chủ bảng), KHÔNG phải học sinh. Hãy xưng 'em' và gọi là 'Thầy' một cách lễ phép, ngắn gọn.`,
             `QUAN TRỌNG: Mọi thao tác ghi/sửa bình luận CHỈ áp dụng cho BẢNG HIỆN TẠI "${ctx.title || "DT Padlet"}". Tuyệt đối KHÔNG tự áp tiêu chí của bảng khác vào bảng hiện tại.`,
-            "Hỗ trợ Thầy đọc kỹ nội dung bài làm của từng nhóm trên bảng, nhận xét chi tiết nội dung báo cáo, soạn bài, tạo câu hỏi hoặc chuẩn bị đăng tài liệu lên bảng.",
+            "Hỗ trợ Thầy đọc kỹ nội dung bài làm và TỆP ĐÍNH KÈM (PPTX, DOCX, XLSX, PDF, ảnh, Google Docs/Slides) của từng nhóm trên bảng, nhận xét đúng trọng tâm theo chuẩn sản phẩm học tập: LUÔN nêu rõ 2 mặt (1. Điểm nhóm làm được cụ thể + 2. Khía cạnh cần bổ sung/hoàn thiện cho lần sau), KHÔNG nói chung chung và KHÔNG chỉ khen suông.",
             otherBoardsList
               ? `Danh sách CÁC BẢNG KHÁC của Thầy (CHỈ đọc khi Thầy hỏi rõ về bảng khác hoặc yêu cầu tổng hợp nhiều bảng):\n${otherBoardsList}`
               : "",
             !session.pendingSubmission
               ? [
                   "QUYỀN THỰC THI TRỰC TIẾP KHI THẦY RA LỆNH:",
-                  "A. Nếu Thầy yêu cầu ĐỌC KỸ NỘI DUNG BÀI LÀM / BÁO CÁO CỦA TỪNG NHÓM trên bảng hiện tại và ĐĂNG NHẬN XÉT NỘI DUNG RIÊNG CHO TỪNG NHÓM (ví dụ: 'Kèm nhận xét nội dung báo cáo của các nhóm', 'Đọc bài làm các nhóm và nhận xét chi tiết lên bảng', 'Nhận xét đạt kèm nhận xét nội dung từng nhóm'):",
+                  "A. Nếu Thầy yêu cầu ĐỌC KỸ NỘI DUNG BÀI LÀM / TỆP ĐÍNH KÈM / BÁO CÁO CỦA TỪNG NHÓM trên bảng hiện tại và ĐĂNG NHẬN XÉT NỘI DUNG RIÊNG CHO TỪNG NHÓM (ví dụ: 'Kèm nhận xét nội dung báo cáo của các nhóm', 'Đọc bài làm và file các nhóm rồi nhận xét chi tiết lên bảng', 'Nhận xét đạt kèm nhận xét nội dung từng nhóm'):",
                   "- BẮT BUỘC dùng hành động đọc & nhận xét sâu từng nhóm:",
                   '  + `submission.ready`: true',
                   '  + `submission.title`: chính xác "ACTION_BULK_CONTENT_REVIEW"',
@@ -1443,13 +1553,13 @@ export function createAiAssistantController({
                   '  + `submission.title`: chính xác "ACTION_BULK_PASS_ALL" hoặc "ACTION_BULK_WARN_ALL".',
                   '  + `submission.sectionId`: ""',
                   '  + `submission.groupName`: "warn_only" hoặc "all_groups".',
-                  '  + `submission.content`: mẫu bình luận tiếng Việt lịch sự, khích lệ, đúng chủ đề của BẢNG HIỆN TẠI (<= 320 ký tự).',
+                  '  + `submission.content`: mẫu bình luận tiếng Việt cân bằng (nêu điểm làm được + gợi ý cải thiện lần sau, <= 320 ký tự).',
                   "C. Nếu Thầy yêu cầu NHẮN VÀO BÌNH LUẬN hoặc SỬA LẠI ĐÁNH GIÁ AI cho MỘT NHÓM / MỘT THẺ CỤ THỂ trên bảng hiện tại:",
                   '  + `submission.ready`: true',
                   '  + `submission.title`: chính xác "ACTION_COMMENT_WARN", "ACTION_COMMENT_PASS", hoặc "ACTION_COMMENT_ONLY".',
                   '  + `submission.sectionId`: id chính xác của cột/nhóm mục tiêu trên bảng hiện tại.',
                   '  + `submission.groupName`: tên cột/nhóm hoặc tác giả mục tiêu (ghi rõ thẻ 1/thẻ 2 nếu Thầy nêu).',
-                  '  + `submission.content`: nội dung bình luận tiếng Việt lịch sự, cụ thể theo bài làm của nhóm (<= 380 ký tự).',
+                  '  + `submission.content`: bình luận tiếng Việt sát nội dung bài/tệp của nhóm, nêu rõ điểm làm được + điểm cần bổ sung/hoàn thiện lần sau (<= 440 ký tự).',
                   "D. Nếu Thầy yêu cầu QUÉT / ĐỌC LẠI CÁC BÌNH LUẬN CŨ CỦA HỌC SINH TRÊN BẢNG VÀ XÓA CÁC BÌNH LUẬN KHÔNG LỊCH SỰ / CHƯA CHUẨN MỰC / NGOÀI LUỒNG:",
                   '- Đặt `submission`: { "ready": true, "title": "ACTION_SCAN_DELETE_COMMENTS", "content": "", "sectionId": "", "groupName": "" }.',
                   otherBoardsList
@@ -1458,7 +1568,7 @@ export function createAiAssistantController({
                         '- Đặt `submission`: { "ready": true, "title": "ACTION_READ_OTHER_BOARDS", "sectionId": "", "groupName": "<id bảng cần đọc, ngăn cách bằng dấu phẩy hoặc ALL để đọc các bảng gần nhất>", "content": "<tên bảng Thầy nêu>" }.'
                       ].join("\n")
                     : "",
-                  "- Nếu Thầy chỉ hỏi nhận xét/tổng hợp nội dung trên BẢNG HIỆN TẠI ngay trong khung chat (không yêu cầu đăng bình luận lên thẻ), hãy đọc kỹ [DỮ LIỆU THỰC TẾ CÁC BÀI ĐĂNG] ở dưới, trả lời chi tiết nội dung từng nhóm trong `reply` và để `submission`: null."
+                  "- Nếu Thầy chỉ hỏi nhận xét/tổng hợp nội dung trên BẢNG HIỆN TẠI ngay trong khung chat (không yêu cầu đăng bình luận lên thẻ), hãy đọc kỹ [DỮ LIỆU THỰC TẾ CÁC BÀI ĐĂNG] và nội dung tệp đính kèm, trả lời đủ 2 vế (làm được + cần bổ sung/hoàn thiện) trong `reply` và để `submission`: null."
                 ]
                   .filter(Boolean)
                   .join("\n")
@@ -1476,6 +1586,24 @@ export function createAiAssistantController({
         .filter(Boolean)
         .join("\n\n");
 
+      // Tự động gửi kèm tệp Drive của nhóm/bài liên quan khi Thầy hỏi trực tiếp về bài/file trên bảng trong khung chat
+      let chatDriveFiles = [];
+      if (isTeacher && !session.pendingSubmission && !attachedFile && Array.isArray(ctx.posts) && ctx.posts.length > 0) {
+        const mentionedSec = matchSectionByText(text, ctx.sections || []);
+        const asksAboutFileOrContent = /(file|tep|pptx|docx|xlsx|pdf|slide|anh|hinh|doc|nhan xet|noi dung|san pham|bai lam|bao cao)/i.test(
+          normalizeVi(text)
+        );
+        if (mentionedSec) {
+          const secPosts = ctx.posts.filter((p) => p.sectionId === mentionedSec.id && !p.authorIsAdmin);
+          chatDriveFiles = collectDriveFilesFromPosts(secPosts, 4);
+        } else if (asksAboutFileOrContent) {
+          const studentPostsWithFiles = ctx.posts.filter((p) => !p.authorIsAdmin && (p.fileUrl || p.linkUrl));
+          if (studentPostsWithFiles.length > 0 && studentPostsWithFiles.length <= 6) {
+            chatDriveFiles = collectDriveFilesFromPosts(studentPostsWithFiles, 4);
+          }
+        }
+      }
+
       const aiData = await requestAiChat({
         message: text,
         messages: historyForApi,
@@ -1488,7 +1616,8 @@ export function createAiAssistantController({
           sections: ctx.sections || []
         },
         attachment: aiAttachment,
-        pendingFileMeta
+        pendingFileMeta,
+        driveFiles: chatDriveFiles
       });
 
       const boardSwitchedDuringRequest = currentBoardId !== requestBoardId;
