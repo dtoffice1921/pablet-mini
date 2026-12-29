@@ -29,21 +29,21 @@ import {
   addAiComment,
   deleteComment,
   fetchBoardSnapshot
-} from "./firebase.js?v=30";
+} from "./firebase.js?v=31";
 
 import {
   validateAttachmentFile,
   uploadFileToDrive,
   formatFileSize
-} from "./drive.js?v=30";
+} from "./drive.js?v=31";
 
-import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=30";
+import { DEFAULT_BOARD_SETTINGS } from "./config.js?v=31";
 import {
   createAiAssistantController,
   reviewPostWithAi,
   reviewGroupContentWithAi,
   moderateCommentWithAi
-} from "./ai.js?v=30";
+} from "./ai.js?v=31";
 
 let aiAssistant = null;
 
@@ -115,6 +115,7 @@ const el = {
   loadingBoard: document.getElementById("loadingBoard"),
   emptyBoard: document.getElementById("emptyBoard"),
   emptyBoardHint: document.getElementById("emptyBoardHint"),
+  boardScrollArea: document.getElementById("boardScrollArea"),
   postsGrid: document.getElementById("postsGrid"),
   // Modal bài đăng & câu hỏi
   postModal: document.getElementById("postModal"),
@@ -442,9 +443,10 @@ function connectToBoard(boardId) {
   state.searchQuery = "";
   el.searchInput.value = "";
   el.postsGrid.innerHTML = "";
-  el.postsGrid.scrollTop = 0;
-  el.postsGrid.scrollLeft = 0;
-  document.body.classList.remove("is-shelf-scrolled");
+  if (el.boardScrollArea) {
+    el.boardScrollArea.scrollTop = 0;
+    el.boardScrollArea.scrollLeft = 0;
+  }
   el.emptyBoard.classList.add("hidden");
   el.loadingBoard.classList.remove("hidden");
 
@@ -489,34 +491,6 @@ function connectToBoard(boardId) {
    Gắn sự kiện giao diện
    ========================================================================== */
 function bindEvents() {
-  let shelfScrollRaf = 0;
-  let lastShelfToggleAt = 0;
-  el.postsGrid?.addEventListener(
-    "scroll",
-    () => {
-      if (!document.body.classList.contains("is-shelf-mode")) return;
-      if (shelfScrollRaf) return;
-      shelfScrollRaf = requestAnimationFrame(() => {
-        shelfScrollRaf = 0;
-        const now = performance.now();
-        const st = el.postsGrid.scrollTop;
-        const isCompact = document.body.classList.contains("is-shelf-scrolled");
-        if (!isCompact && st > 48 && el.postsGrid.scrollHeight - el.postsGrid.clientHeight > 180) {
-          if (now - lastShelfToggleAt > 260) {
-            lastShelfToggleAt = now;
-            document.body.classList.add("is-shelf-scrolled");
-          }
-        } else if (isCompact && st <= 10) {
-          if (now - lastShelfToggleAt > 260) {
-            lastShelfToggleAt = now;
-            document.body.classList.remove("is-shelf-scrolled");
-          }
-        }
-      });
-    },
-    { passive: true }
-  );
-
   el.btnGuestLogin.addEventListener("click", () => openGuestModal(null));
   el.guestForm.addEventListener("submit", handleGuestSubmit);
   el.btnLogin.addEventListener("click", handleLogin);
@@ -1403,8 +1377,9 @@ function renderPosts() {
   // Chế độ Dạng Cột (Shelf) giống Padlet khi bảng có từ 1 cột trở lên
   if (sections.length > 0) {
     document.body.classList.add("is-shelf-mode");
-    const prevScrollTop = el.postsGrid.scrollTop;
-    const prevScrollLeft = el.postsGrid.scrollLeft;
+    const scroller = el.boardScrollArea || el.postsGrid;
+    const prevScrollTop = scroller.scrollTop;
+    const prevScrollLeft = scroller.scrollLeft;
 
     el.emptyBoard.classList.add("hidden");
     el.postsGrid.className = "shelf-board";
@@ -1473,13 +1448,13 @@ function renderPosts() {
       : "";
 
     el.postsGrid.innerHTML = `<div class="shelf-columns-track">${colsHTML}${addColCard}</div>`;
-    el.postsGrid.scrollTop = prevScrollTop;
-    el.postsGrid.scrollLeft = prevScrollLeft;
+    scroller.scrollTop = prevScrollTop;
+    scroller.scrollLeft = prevScrollLeft;
     return;
   }
 
   // Chế độ Lưới tự do mặc định (khi chưa chia cột)
-  document.body.classList.remove("is-shelf-mode", "is-shelf-scrolled");
+  document.body.classList.remove("is-shelf-mode");
   el.postsGrid.className = "posts-grid";
   if (visiblePosts.length === 0) {
     el.postsGrid.innerHTML = "";

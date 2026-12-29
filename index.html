@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/style.css?v=30" />
+  <link rel="stylesheet" href="./css/style.css?v=31" />
 </head>
 <body data-board-bg="slate">
   <!-- Thanh điều hướng trên cùng -->
@@ -105,55 +105,57 @@
     </div>
   </header>
 
-  <!-- Thanh thông báo chế độ riêng tư -->
-  <div id="privacyBanner" class="privacy-banner hidden" role="status">
-    <div class="privacy-banner-inner">
-      <span id="privacyBannerText"></span>
-    </div>
-  </div>
-
-  <!-- Thanh công cụ tìm kiếm & thống kê nhanh -->
-  <section class="toolbar" aria-label="Công cụ bảng">
-    <div class="toolbar-inner">
-      <div class="search-box">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        <input id="searchInput" type="search" placeholder="Tìm theo tiêu đề, nội dung hoặc tác giả..." autocomplete="off" />
+  <div id="boardScrollArea" class="board-scroll-area">
+    <!-- Thanh thông báo chế độ riêng tư -->
+    <div id="privacyBanner" class="privacy-banner hidden" role="status">
+      <div class="privacy-banner-inner">
+        <span id="privacyBannerText"></span>
       </div>
-      <div class="toolbar-meta">
-        <span id="dragHint" class="drag-hint hidden">Kéo biểu tượng ⋮⋮ trên thẻ để sắp xếp</span>
-        <button id="btnAddSection" class="btn btn-ghost btn-sm hidden" type="button" title="Thêm cột / nhóm mới giống Padlet">+ Thêm cột</button>
-        <button id="btnAiBatchReview" class="btn btn-ghost btn-sm hidden" type="button" title="Nhờ Trợ lý AI kiểm tra toàn bảng, duyệt bài và nhắc các nhóm thiếu">🤖 AI kiểm tra toàn bảng</button>
-        <button id="btnPrintBoard" class="btn btn-ghost btn-sm hidden" type="button" title="In hoặc xuất toàn bộ bảng ra file PDF">🖨️ In / PDF</button>
-        <span id="postCount" class="post-count">0 bài đăng</span>
-        <button id="btnNewPostTop" class="btn btn-primary hidden" type="button">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
+    </div>
+
+    <!-- Thanh công cụ tìm kiếm & thống kê nhanh -->
+    <section class="toolbar" aria-label="Công cụ bảng">
+      <div class="toolbar-inner">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
-          <span>Đăng bài mới</span>
-        </button>
+          <input id="searchInput" type="search" placeholder="Tìm theo tiêu đề, nội dung hoặc tác giả..." autocomplete="off" />
+        </div>
+        <div class="toolbar-meta">
+          <span id="dragHint" class="drag-hint hidden">Kéo biểu tượng ⋮⋮ trên thẻ để sắp xếp</span>
+          <button id="btnAddSection" class="btn btn-ghost btn-sm hidden" type="button" title="Thêm cột / nhóm mới giống Padlet">+ Thêm cột</button>
+          <button id="btnAiBatchReview" class="btn btn-ghost btn-sm hidden" type="button" title="Nhờ Trợ lý AI kiểm tra toàn bảng, duyệt bài và nhắc các nhóm thiếu">🤖 AI kiểm tra toàn bảng</button>
+          <button id="btnPrintBoard" class="btn btn-ghost btn-sm hidden" type="button" title="In hoặc xuất toàn bộ bảng ra file PDF">🖨️ In / PDF</button>
+          <span id="postCount" class="post-count">0 bài đăng</span>
+          <button id="btnNewPostTop" class="btn btn-primary hidden" type="button">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Đăng bài mới</span>
+          </button>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- Khu vực chính hiển thị lưới thẻ bài đăng -->
-  <main class="board-main">
-    <div id="loadingBoard" class="board-state">
-      <div class="spinner" aria-hidden="true"></div>
-      <p>Đang tải bài đăng từ bảng...</p>
-    </div>
+    <!-- Khu vực chính hiển thị lưới thẻ bài đăng -->
+    <main class="board-main">
+      <div id="loadingBoard" class="board-state">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Đang tải bài đăng từ bảng...</p>
+      </div>
 
-    <div id="emptyBoard" class="board-state hidden">
-      <div class="empty-icon" aria-hidden="true">📌</div>
-      <h2>Bảng chưa có bài đăng nào</h2>
-      <p id="emptyBoardHint">Hãy đăng nhập bằng tài khoản Google để bắt đầu chia sẻ bài viết đầu tiên.</p>
-    </div>
+      <div id="emptyBoard" class="board-state hidden">
+        <div class="empty-icon" aria-hidden="true">📌</div>
+        <h2>Bảng chưa có bài đăng nào</h2>
+        <p id="emptyBoardHint">Hãy đăng nhập bằng tài khoản Google để bắt đầu chia sẻ bài viết đầu tiên.</p>
+      </div>
 
-    <div id="postsGrid" class="posts-grid" aria-live="polite"></div>
-  </main>
+      <div id="postsGrid" class="posts-grid" aria-live="polite"></div>
+    </main>
+  </div>
 
   <!-- Nút nổi thêm bài đăng -->
   <button id="fabAddPost" class="fab hidden" type="button" title="Thêm bài đăng mới" aria-label="Thêm bài đăng mới">
@@ -972,6 +974,6 @@
   <!-- Hộp thông báo nổi (Toast) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive"></div>
 
-  <script type="module" src="./js/app.js?v=30"></script>
+  <script type="module" src="./js/app.js?v=31"></script>
 </body>
 </html>
